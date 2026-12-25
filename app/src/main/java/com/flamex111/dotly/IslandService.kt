@@ -100,18 +100,35 @@ class IslandService : Service() {
     }
 
     private fun notification(): Notification {
-        val ch = "dotly"; val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(ch, "Dotly island", NotificationManager.IMPORTANCE_LOW))
+        val ch = "dotly_min"; val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(ch, "Dotly island", NotificationManager.IMPORTANCE_MIN).apply{ setShowBadge(false) })
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, ch).setContentTitle("Dotly island running")
             .setContentText("Tap to open settings").setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentIntent(open).setOngoing(true).build()
+            .setContentIntent(open).setOngoing(true).setSilent(true).setOnlyAlertOnce(true)
+            .setCategory(Notification.CATEGORY_SERVICE).setVisibility(Notification.VISIBILITY_SECRET).build()
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private inner class IslandLayout(ctx: Context) : LinearLayout(ctx) {
+        private var downY = 0f; private var downT = 0L
+        override fun onTouchEvent(ev: MotionEvent): Boolean {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downY = ev.rawY; downT = ev.eventTime }
+                MotionEvent.ACTION_UP -> {
+                    val dy = ev.rawY - downY
+                    if (kotlin.math.abs(dy) > dp(36)) {
+                        // swipe down expands, swipe up collapses; consume so click does not also fire
+                        IslandBus.mode = if (dy > 0) IslandMode.EXPANDED else IslandMode.COMPACT
+                        IslandBus.expandedByUser = dy > 0; vibrate(); lastSignature = ""; render()
+                        return true
+                    }
+                }
+            }
+            return super.onTouchEvent(ev)
+        }
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
             if (ev.action == MotionEvent.ACTION_OUTSIDE) {
                 if (IslandBus.mode == IslandMode.EXPANDED) {
@@ -150,8 +167,20 @@ class IslandService : Service() {
             params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
         params.gravity = Gravity.TOP or Gravity.START
+        // Real cutout rects arrive on the overlay window itself; without this
+        // the service only ever had the synthetic profile rect (misalignment).
+        layout.setOnApplyWindowInsetsListener { _, insets ->
+            val fresh = DeviceProfile.fromInsets(this, insets)
+            if (fresh.source == "DisplayCutout API" && fresh != IslandBus.device) {
+                IslandBus.device = fresh; lastSignature = ""; render()
+            }
+            insets
+        }
         lp = params; root = layout
+        val g0 = geometry(false, false, IslandBus.current)
+        params.x = g0.x; params.y = g0.y; params.width = g0.w; params.height = g0.h
         try { wm?.addView(layout, params) } catch (e: Exception) { }
+        layout.requestApplyInsets()
         render()
     }
 
@@ -162,7 +191,11 @@ class IslandService : Service() {
         } catch (e: Exception) { }
     }
 
+    private var lastClockSig = ""
     private fun tickClocks() {
+        val clockSig = "${Clocks.timerRunning}|${Clocks.timerLeft()/1000}|${Clocks.swRunning}|${Clocks.swElapsed()/100}"
+        if (clockSig == lastClockSig) return
+        lastClockSig = clockSig
         if (Clocks.timerRunning) {
             if (Clocks.timerDone()) {
                 Clocks.timerReset(); vibrate()
@@ -187,41 +220,35 @@ class IslandService : Service() {
         if (alert && System.currentTimeMillis() > alertUntil) {
             IslandBus.mode = IslandMode.COMPACT; alertUntil = 0
         }
-        val secBucket = if (expanded && (a?.kind == "music" || a?.kind == "lyrics"))
-            (Music.now?.positionMs ?: 0) / 1000 else 0
         val sig = listOf(a?.kind, a?.title, a?.subtitle, a?.value, a?.lyric, a?.nextLyric,
-            expanded, alert, secBucket, Music.now?.playing,
+            expanded, alert, Music.now?.playing, a?.actions?.map { it.first },
             Prefs.offsetX, Prefs.offsetY, Prefs.widthScale, Prefs.heightDp, Prefs.radiusDp,
             Prefs.transparency, Prefs.theme).joinToString("|")
         val geom = geometry(expanded, alert, a)
         if (sig == lastSignature) {
+            updateLive(layout, a)
             applyGeometry(layout, params, geom, animate = false); return
         }
         lastSignature = sig
         layout.visibility = View.VISIBLE
         layout.removeAllViews()
         layout.setPadding(dp(16), dp(if (expanded) 34 else 4), dp(16), dp(if (expanded) 14 else 4))
-        val dark = Prefs.theme != "Light"
-        val bgColor = when (Prefs.theme) {
-            "AMOLED Black" -> Color.BLACK
-            "Dark Grey" -> Color.rgb(28, 28, 30)
-            "Light" -> Color.WHITE
-            else -> Color.BLACK
-        }
-        val alpha = (Prefs.transparency.coerceIn(40, 100) * 255 / 100)
+        // Island is ALWAYS opaque pure black with no border: the physical
+        // camera is black, so any translucency/light theme/border breaks the
+        // merge and the punch-hole shows as a separate dot. Theme = app only.
+        val dark = true
         layout.background = GradientDrawable().apply {
-            setColor(Color.argb(alpha, Color.red(bgColor), Color.green(bgColor), Color.blue(bgColor)))
+            setColor(Color.BLACK)
             cornerRadius = dp(if (expanded) 32 else Prefs.radiusDp).toFloat()
-            setStroke(dp(1), if (dark) Color.argb(60, 255, 255, 255) else Color.argb(40, 0, 0, 0))
         }
-        val fg = if (dark) Color.WHITE else Color.BLACK
-        val dim = if (dark) Color.argb(170, 255, 255, 255) else Color.argb(160, 0, 0, 0)
+        val fg = Color.WHITE
+        val dim = Color.argb(170, 255, 255, 255)
         if (a == null) {
             // Idle: just the black capsule merged with the camera, red dot only.
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             }
-            row.addView(iconView("waveform", Color.rgb(255, 59, 48), 16))
+            // nothing drawn: idle island is just black around the camera
             layout.addView(row)
         } else if (!expanded) {
             layout.addView(buildCompact(a, fg))
@@ -229,6 +256,16 @@ class IslandService : Service() {
             buildExpanded(layout, a, fg, dim)
         }
         applyGeometry(layout, params, geom, animate = true)
+    }
+
+    /** Progress/time refresh without rebuilding views (rebuilds ate touch presses). */
+    private fun updateLive(layout: LinearLayout, a: ActivityItem?) {
+        a?.progress?.let { p ->
+            (layout.findViewWithTag<View>("progress") as? ProgressBar)?.progress = (p * 1000).toInt()
+        }
+        val n = Music.now
+        if (n != null) (layout.findViewWithTag<View>("time") as? TextView)?.text =
+            "${Clocks.fmt(n.positionMs)}  ·  -${Clocks.fmt((n.durationMs - n.positionMs).coerceAtLeast(0))}"
     }
 
     private fun buildExpanded(layout: LinearLayout, a: ActivityItem, fg: Int, dim: Int) {
@@ -255,14 +292,14 @@ class IslandService : Service() {
         }
         a.progress?.let { p ->
             layout.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                max = 1000; progress = (p * 1000).toInt()
+                tag = "progress"; max = 1000; progress = (p * 1000).toInt()
                 layoutParams = LinearLayout.LayoutParams(dp(260), dp(6)).apply { topMargin = dp(10) }
             })
             if (a.kind == "music" || a.kind == "lyrics") {
                 val n = Music.now
                 if (n != null) layout.addView(text(
                     "${Clocks.fmt(n.positionMs)}  ·  -${Clocks.fmt((n.durationMs - n.positionMs).coerceAtLeast(0))}",
-                    11f, dim, false))
+                    11f, dim, false).apply { tag = "time" })
             }
         }
         if (a.actions.isNotEmpty()) {
@@ -294,7 +331,7 @@ class IslandService : Service() {
                         setColor(callColor); cornerRadius = dp(24).toFloat()
                     }
                     layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT, dp(46)).apply { marginEnd = dp(8) }
+                        LinearLayout.LayoutParams.WRAP_CONTENT, dp(50)).apply { marginEnd = dp(8) }
                     isClickable = true
                     setOnClickListener { vibrate(); action(); lastSignature = ""; render() }
                 })
@@ -341,7 +378,7 @@ class IslandService : Service() {
         }
         val idle = a == null
         val baseW = when {
-            idle -> cutW + dp(64)
+            idle -> cutW + dp(44)
             alert -> dp(270)
             dev.cutout == CutoutKind.LEFT_PUNCH || dev.cutout == CutoutKind.RIGHT_PUNCH -> dp(238)
             else -> maxOf(dp(196), cutW + dp(158))
@@ -447,6 +484,7 @@ class IslandService : Service() {
     private fun applyGeometry(layout: LinearLayout, params: WindowManager.LayoutParams,
                               g: Geom, animate: Boolean) {
         params.gravity = Gravity.TOP or Gravity.START
+        if (params.x == g.x && params.y == g.y && params.width == g.w && params.height == g.h) return
         animator?.cancel()
         val startX = params.x; val startY = params.y
         val startW = if (params.width > 0) params.width else g.w

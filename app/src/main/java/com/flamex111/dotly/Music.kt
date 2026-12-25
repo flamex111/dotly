@@ -67,13 +67,19 @@ object Music {
         } catch (e: Exception) { }
     }
 
+    private var lastPublishSig = ""
     fun publish() {
         val n = now ?: return
         val lines = lyrics?.lines.orEmpty()
         val idx = if (lines.isNotEmpty()) Lyrics.currentIndex(lines, n.positionMs) else -1
         val cur = lines.getOrNull(idx); val next = lines.getOrNull(idx + 1)
         val showLyrics = Prefs.feature("lyrics") && cur != null && IslandBus.mode == IslandMode.EXPANDED
-        IslandBus.show(ActivityItem(
+        // Poll runs every 400ms; notifying every time rebuilt overlay views
+        // and swallowed taps. Only notify on material change; progress is
+        // refreshed in place by the service tick.
+        val sig = listOf(n.title, n.artist, n.playing, cur?.text, showLyrics, IslandBus.mode).joinToString("|")
+        val material = sig != lastPublishSig; lastPublishSig = sig
+        val item = ActivityItem(
             kind = if (showLyrics) "lyrics" else "music",
             icon = "music",
             title = n.title, subtitle = n.artist,
@@ -84,7 +90,9 @@ object Music {
             actions = listOf(
                 "prev" to { prev() }, (if (n.playing) "pause" else "play") to { toggle() }, "next" to { next() }
             )
-        ))
+        )
+        if (material) IslandBus.show(item)
+        else if (IslandBus.current?.kind == item.kind) IslandBus.current = item
     }
     fun toggle() { val c = controller ?: return; if (now?.playing == true) c.transportControls.pause() else c.transportControls.play() }
     fun next() { controller?.transportControls?.skipToNext() }

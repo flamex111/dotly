@@ -213,10 +213,10 @@ fun Home() {
                         }
                     }
                     SectionCard("Device") {
-                        val d = dev
-                        if (d == null) {
-                            Text("Detecting device…", color = Dim, fontSize = 14.sp)
-                        } else {
+                        // Live read every recompose + synchronous fallback:
+                        // never stuck on Detecting / 0x0.
+                        val d = IslandBus.device ?: dev ?: DeviceProfile.fromInsets(ctx, null)
+                        run {
                             InfoRow("Profile", d.profileName)
                             InfoRow("Model", "${d.manufacturer} ${d.model}")
                             InfoRow("Android", "${d.android} (SDK ${d.sdk})")
@@ -417,11 +417,39 @@ fun LyricsScreen() {
     }
     val base = dominantColor(n.art)
     val bg by animateColorAsState(Color(base).copy(alpha = 0.55f), label = "artbg")
-    Box(Modifier.fillMaxWidth().height(560.dp).clip(RoundedCornerShape(28.dp))
+    Box(Modifier.fillMaxWidth().height(640.dp).clip(RoundedCornerShape(32.dp))
         .background(Brush.verticalGradient(listOf(bg, Color.Black)))) {
         Column(Modifier.fillMaxSize().padding(22.dp)) {
-            Text(n.title, fontWeight = FontWeight.Bold, fontSize = 20.sp, maxLines = 1)
-            Text("${n.artist} · lyrics ${lyr?.provider ?: "…"}", color = Dim, fontSize = 13.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                n.art?.let { bmp: Bitmap ->
+                    Image(bmp.asImageBitmap(), null, Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)))
+                    Spacer(Modifier.width(12.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(n.title, fontWeight = FontWeight.Bold, fontSize = 20.sp, maxLines = 1)
+                    Text("${n.artist} · lyrics ${lyr?.provider ?: "…"}", color = Dim, fontSize = 13.sp)
+                }
+            }
+            if (n.durationMs > 0) {
+                Spacer(Modifier.height(12.dp))
+                LinearProgressIndicator(progress = { (n.positionMs.toFloat() / n.durationMs).coerceIn(0f, 1f) },
+                    Modifier.fillMaxWidth(), color = Color.White, trackColor = Line)
+                Row(Modifier.fillMaxWidth()) {
+                    Text(Clocks.fmt(n.positionMs), color = Dim, fontSize = 12.sp)
+                    Spacer(Modifier.weight(1f))
+                    Text("-" + Clocks.fmt((n.durationMs - n.positionMs).coerceAtLeast(0)), color = Dim, fontSize = 12.sp)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(R.drawable.ic_prev), "Previous", tint = Color.White,
+                        modifier = Modifier.size(34.dp).clickable { Music.prev() }.padding(4.dp))
+                    Icon(painterResource(if (n.playing) R.drawable.ic_pause else R.drawable.ic_play),
+                        "Play/Pause", tint = Color.White,
+                        modifier = Modifier.size(42.dp).clickable { Music.toggle() }.padding(4.dp))
+                    Icon(painterResource(R.drawable.ic_next), "Next", tint = Color.White,
+                        modifier = Modifier.size(34.dp).clickable { Music.next() }.padding(4.dp))
+                }
+            }
             Spacer(Modifier.height(16.dp))
             when {
                 Music.lyricsLoading -> Text("Finding lyrics on lrc.red…", color = Dim)
@@ -545,7 +573,7 @@ fun SettingsScreen(changed: () -> Unit) {
         }
     }
     SectionCard("About") {
-        InfoRow("Version", "0.3.0-test")
+        InfoRow("Version", "0.4.0-test")
         InfoRow("Release", "Testing only — release nahi abhi")
         Text("Dotly is an original app. Lyrics data: lrc.red (credited) with LRCLIB fallback. " +
             "Weather: Open-Meteo. No notification content leaves the phone.",

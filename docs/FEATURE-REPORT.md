@@ -1,4 +1,4 @@
-# Dotly feature report — 0.3.0-test
+# Dotly feature report — 0.4.0-test
 
 Sach: code + CI build verify hota hai; phone par Krishna ka test hi final proof
 hai. Neeche classification usi hisab se hai.
@@ -57,3 +57,27 @@ Root causes mile aur fix hue:
 
 Acceptance: CI build pass hona chahiye; camera merge, device values, buttons
 aur tap-outside ka final proof Krishna ke Phone (2a) test se hi hoga.
+
+## 0.4.0 critical fix (real-device screenshots ke baad)
+Root causes:
+- Touch unreliable: Music poll har 400ms IslandBus notify karta tha aur
+  expanded signature me second-bucket tha, isliye overlay views baar-baar
+  rebuild hote the aur tap/button press beech me mar jata tha. Ab publish
+  sirf material change par notify karta hai, progress/time in-place update,
+  geometry unchanged ho toh animator cancel nahi hota. Swipe down expand /
+  swipe up collapse add, tap-outside + long-press pehle se.
+- Camera merge: service ko real DisplayCutout insets kabhi mile hi nahi
+  (sirf synthetic profile rect tha) — ab overlay window khud insets sunta
+  hai aur real rect aate hi geometry replace hoti hai. Island ab hamesha
+  opaque pure black, border nahi (light/translucent theme camera merge
+  todta tha); theme sirf app UI ke liye. Idle capsule chhota, icon nahi.
+- "Displaying over other apps" badi warning Android system ki hai, app use
+  suppress nahi kar sakta (privacy indicator). Apni foreground notification
+  IMPORTANCE_MIN + silent + secret visibility kar di, duplicate nahi.
+- Lyrics card settings par overlap jaisa lagta tha: ab full-height karaoke
+  surface, album art, progress + time, prev/play/next controls ke sath;
+  island expanded me current bright / next dim pehle se hai.
+- Device card: live read + synchronous fallback, Detecting/0x0 state hata.
+Acceptance: CI build + artifact verify hoga; camera merge/touch/music/
+lyrics ka final proof Krishna ke Phone (2a) test se hi — device-verified
+claim nahi hai.
