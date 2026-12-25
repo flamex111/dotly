@@ -65,7 +65,6 @@ class IslandService : Service() {
                         "Flight mode on" else "Flight mode off", "", "", 0xFFFF9F0A, 45), alert = true)
                 AudioManager.ACTION_HEADSET_PLUG -> if (i.getIntExtra("state", 0) == 1)
                     IslandBus.show(ActivityItem("audio", "🎧", "Headphones connected", "", "", 0xFFFFFFFF, 45), alert = true)
-                Intent.ACTION_HEADSET_PLUG -> {}
                 "android.bluetooth.device.action.ACL_CONNECTED" -> IslandBus.show(ActivityItem(
                     "bluetooth", "🎧", "Bluetooth connected", "", "", 0xFF0A84FF, 45), alert = true)
                 Intent.ACTION_USER_PRESENT -> render()
