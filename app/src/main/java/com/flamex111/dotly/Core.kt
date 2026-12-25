@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.SystemClock
 import android.view.WindowInsets
+import android.view.WindowManager
 import kotlin.math.abs
 
 enum class IslandMode { HIDDEN, COMPACT, EXPANDED, ALERT }
@@ -43,7 +44,8 @@ data class DeviceInfo(
     val manufacturer: String, val model: String, val android: String, val sdk: Int,
     val widthPx: Int, val heightPx: Int, val density: Float, val statusBarPx: Int,
     val cutout: CutoutKind, val cutoutCenterX: Int, val cutoutTop: Int, val cutoutRect: Rect?,
-    val profileName: String, val source: String
+    val profileName: String, val source: String,
+    val cutoutCenterY: Int = 0, val cutoutWidthPx: Int = 0, val cutoutHeightPx: Int = 0
 )
 
 object DeviceProfile {
@@ -79,25 +81,47 @@ object DeviceProfile {
 
     fun fromInsets(c: Context, insets: WindowInsets?): DeviceInfo {
         val dm = c.resources.displayMetrics
+        // Real display size even from a Service context / before first layout.
+        var widthPx = dm.widthPixels; var heightPx = dm.heightPixels
+        try {
+            val wm = c.getSystemService(WindowManager::class.java)
+            val bounds = if (Build.VERSION.SDK_INT >= 30) wm?.maximumWindowMetrics?.bounds else null
+            if (bounds != null && bounds.width() > 0) { widthPx = bounds.width(); heightPx = bounds.height() }
+        } catch (e: Exception) { }
         val sbId = c.resources.getIdentifier("status_bar_height", "dimen", "android")
-        val statusBar = if (sbId > 0) c.resources.getDimensionPixelSize(sbId) else (24 * dm.density).toInt()
+        val insetTop = if (Build.VERSION.SDK_INT >= 30)
+            insets?.getInsets(WindowInsets.Type.statusBars())?.top ?: 0 else 0
+        val statusBar = when {
+            insetTop > 0 -> insetTop
+            sbId > 0 -> c.resources.getDimensionPixelSize(sbId)
+            else -> (24 * dm.density).toInt()
+        }
         val rects = insets?.displayCutout?.boundingRects?.filter { !it.isEmpty }.orEmpty()
         // The camera is the topmost, narrowest rect near the status bar.
-        val rect = rects.filter { it.top <= statusBar * 2 }.minByOrNull { it.width() } ?: rects.minByOrNull { it.top }
+        val realRect = rects.filter { it.top <= statusBar * 2 }.minByOrNull { it.width() }
+            ?: rects.minByOrNull { it.top }
         val (profile, fallbackKind, fallbackFrac) = profileFor(Build.MODEL ?: "", Build.DEVICE ?: "")
-        val detected = classify(rect, dm.widthPixels)
-        val kind: CutoutKind; val centerX: Int; val source: String
-        if (detected != CutoutKind.NONE && rect != null) {
-            kind = detected; centerX = rect.centerX(); source = "DisplayCutout API"
-        } else if (fallbackKind != CutoutKind.NONE) {
-            kind = fallbackKind; centerX = (dm.widthPixels * fallbackFrac).toInt(); source = "Device profile fallback"
+        val detected = classify(realRect, widthPx)
+        val kind: CutoutKind; val source: String; val rect: Rect?
+        if (detected != CutoutKind.NONE && realRect != null) {
+            kind = detected; rect = realRect; source = "DisplayCutout API"
+        } else if (fallbackKind != CutoutKind.NONE && widthPx > 0) {
+            // Synthetic rect from the device profile so the island can still
+            // merge around the camera; replaced the moment real insets arrive.
+            kind = fallbackKind; source = "Device profile fallback"
+            val size = (statusBar * 0.62f).toInt().coerceAtLeast((18 * dm.density).toInt())
+            val cx = (widthPx * fallbackFrac).toInt()
+            val top = ((statusBar - size) / 2).coerceAtLeast(0)
+            rect = Rect(cx - size / 2, top, cx + size / 2, top + size)
         } else {
-            kind = CutoutKind.NONE; centerX = dm.widthPixels / 2; source = "No cutout reported"
+            kind = CutoutKind.NONE; rect = null; source = "No cutout reported"
         }
         return DeviceInfo(
             Build.MANUFACTURER ?: "?", Build.MODEL ?: "?", Build.VERSION.RELEASE ?: "?", Build.VERSION.SDK_INT,
-            dm.widthPixels, dm.heightPixels, dm.density, statusBar, kind, centerX,
-            rect?.top ?: 0, rect, profile, source
+            widthPx, heightPx, dm.density, statusBar, kind,
+            rect?.centerX() ?: (widthPx / 2), rect?.top ?: 0, rect, profile, source,
+            cutoutCenterY = rect?.centerY() ?: (statusBar / 2),
+            cutoutWidthPx = rect?.width() ?: 0, cutoutHeightPx = rect?.height() ?: 0
         )
     }
 }

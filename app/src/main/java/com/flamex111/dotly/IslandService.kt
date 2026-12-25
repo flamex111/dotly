@@ -24,10 +24,10 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.view.animation.DecelerateInterpolator
-import android.widget.Button
+import android.view.animation.OvershootInterpolator
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -111,8 +111,21 @@ class IslandService : Service() {
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
+    private inner class IslandLayout(ctx: Context) : LinearLayout(ctx) {
+        override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+            if (ev.action == MotionEvent.ACTION_OUTSIDE) {
+                if (IslandBus.mode == IslandMode.EXPANDED) {
+                    IslandBus.mode = IslandMode.COMPACT; IslandBus.expandedByUser = false
+                    lastSignature = ""; render()
+                }
+                return true
+            }
+            return super.dispatchTouchEvent(ev)
+        }
+    }
+
     private fun addView() {
-        val layout = LinearLayout(this).apply {
+        val layout = IslandLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
             setPadding(dp(14), dp(6), dp(14), dp(6))
             isClickable = true
@@ -128,13 +141,15 @@ class IslandService : Service() {
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT)
         if (Build.VERSION.SDK_INT >= 30) {
             params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
-        params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        params.gravity = Gravity.TOP or Gravity.START
         lp = params; root = layout
         try { wm?.addView(layout, params) } catch (e: Exception) { }
         render()
@@ -172,13 +187,20 @@ class IslandService : Service() {
         if (alert && System.currentTimeMillis() > alertUntil) {
             IslandBus.mode = IslandMode.COMPACT; alertUntil = 0
         }
-        val sig = listOf(a?.kind, a?.title, a?.subtitle, a?.value, a?.lyric, expanded, alert,
-            Prefs.offsetX, Prefs.offsetY, Prefs.widthScale, Prefs.theme).joinToString("|")
-        position(params, expanded)
-        if (sig == lastSignature) { runCatching { wm?.updateViewLayout(layout, params) }; return }
+        val secBucket = if (expanded && (a?.kind == "music" || a?.kind == "lyrics"))
+            (Music.now?.positionMs ?: 0) / 1000 else 0
+        val sig = listOf(a?.kind, a?.title, a?.subtitle, a?.value, a?.lyric, a?.nextLyric,
+            expanded, alert, secBucket, Music.now?.playing,
+            Prefs.offsetX, Prefs.offsetY, Prefs.widthScale, Prefs.heightDp, Prefs.radiusDp,
+            Prefs.transparency, Prefs.theme).joinToString("|")
+        val geom = geometry(expanded, alert, a)
+        if (sig == lastSignature) {
+            applyGeometry(layout, params, geom, animate = false); return
+        }
         lastSignature = sig
         layout.visibility = View.VISIBLE
         layout.removeAllViews()
+        layout.setPadding(dp(16), dp(if (expanded) 34 else 4), dp(16), dp(if (expanded) 14 else 4))
         val dark = Prefs.theme != "Light"
         val bgColor = when (Prefs.theme) {
             "AMOLED Black" -> Color.BLACK
@@ -195,30 +217,18 @@ class IslandService : Service() {
         val fg = if (dark) Color.WHITE else Color.BLACK
         val dim = if (dark) Color.argb(170, 255, 255, 255) else Color.argb(160, 0, 0, 0)
         if (a == null) {
-            layout.addView(text("●  Dotly", 13f, fg, true))
-        } else if (!expanded) {
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            a.art?.let { bmp ->
-                row.addView(ImageView(this).apply {
-                    setImageBitmap(bmp); layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
-                        .apply { marginEnd = dp(8) }
-                })
-            } ?: row.addView(text(a.icon, 14f, a.accent.toInt(), false).apply {
-                (layoutParams as? LinearLayout.LayoutParams)?.marginEnd = dp(8)
-            })
-            val label = when (a.kind) {
-                "music", "lyrics" -> a.lyric?.takeIf { it.isNotBlank() } ?: a.title
-                else -> a.title
+            // Idle: just the black capsule merged with the camera, red dot only.
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             }
-            row.addView(text(label.take(30), 13f, fg, true))
-            if (a.kind == "music" && Music.now?.playing == true) row.addView(text("  ▂▄▆▄", 11f, a.accent.toInt(), false))
-            if (a.value.isNotBlank()) row.addView(text("  " + a.value, 13f, a.accent.toInt(), true))
+            row.addView(text("●", 9f, Color.rgb(255, 59, 48), false))
             layout.addView(row)
+        } else if (!expanded) {
+            layout.addView(buildCompact(a, fg))
         } else {
             buildExpanded(layout, a, fg, dim)
         }
-        animateSize(layout, params, expanded)
-        runCatching { wm?.updateViewLayout(layout, params) }
+        applyGeometry(layout, params, geom, animate = true)
     }
 
     private fun buildExpanded(layout: LinearLayout, a: ActivityItem, fg: Int, dim: Int) {
@@ -261,13 +271,24 @@ class IslandService : Service() {
                 setPadding(0, dp(8), 0, dp(2))
             }
             for ((label, action) in a.actions) {
-                btns.addView(Button(this).apply {
-                    text = label; textSize = 15f; setTextColor(fg); isAllCaps = false
+                val callColor = when {
+                    label.contains("answer", true) || label.contains("accept", true) ->
+                        Color.rgb(52, 199, 89)
+                    label.contains("decline", true) || label.contains("reject", true) ||
+                        label.contains("hang", true) -> Color.rgb(255, 69, 58)
+                    else -> Color.argb(40, 255, 255, 255)
+                }
+                btns.addView(TextView(this).apply {
+                    text = label; textSize = if (label.length <= 2) 20f else 15f
+                    setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(dp(18), dp(10), dp(18), dp(10))
                     background = GradientDrawable().apply {
-                        setColor(Color.argb(36, 255, 255, 255)); cornerRadius = dp(20).toFloat()
+                        setColor(callColor); cornerRadius = dp(24).toFloat()
                     }
                     layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)).apply { marginEnd = dp(8) }
+                        LinearLayout.LayoutParams.WRAP_CONTENT, dp(46)).apply { marginEnd = dp(8) }
+                    isClickable = true
                     setOnClickListener { vibrate(); action(); lastSignature = ""; render() }
                 })
             }
@@ -281,37 +302,146 @@ class IslandService : Service() {
         maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
     }
 
-    private fun position(params: WindowManager.LayoutParams, expanded: Boolean) {
+    private data class Geom(val x: Int, val y: Int, val w: Int, val h: Int)
+
+    /**
+     * Island rectangle anchored to the REAL camera cutout so the black shape
+     * swallows the punch-hole: vertically centred on the cutout, extending
+     * both sides of it (centre), right from it (left punch) or left from it
+     * (right punch). Expanded keeps the camera inside its top edge.
+     */
+    private fun geometry(expanded: Boolean, alert: Boolean, a: ActivityItem?): Geom {
         val dev = IslandBus.device ?: DeviceProfile.fromInsets(this, null).also { IslandBus.device = it }
         val density = resources.displayMetrics.density
-        params.y = (dev.statusBarPx * 0.12f).toInt() + (Prefs.offsetY * density).toInt()
-        params.x = (Prefs.offsetX * density).toInt()
-        params.gravity = Gravity.TOP or when (dev.cutout) {
-            CutoutKind.LEFT_PUNCH -> if (expanded) Gravity.CENTER_HORIZONTAL else Gravity.START
-            CutoutKind.RIGHT_PUNCH -> if (expanded) Gravity.CENTER_HORIZONTAL else Gravity.END
-            else -> Gravity.CENTER_HORIZONTAL
+        val screenW = if (dev.widthPx > 0) dev.widthPx else resources.displayMetrics.widthPixels
+        val cutW = if (dev.cutoutWidthPx > 0) dev.cutoutWidthPx else dp(30)
+        val cutH = if (dev.cutoutHeightPx > 0) dev.cutoutHeightPx else dp(30)
+        val cx = dev.cutoutCenterX; val cy = dev.cutoutCenterY
+        val offX = (Prefs.offsetX * density).toInt(); val offY = (Prefs.offsetY * density).toInt()
+        if (expanded) {
+            val w = minOf((screenW * 0.94f).toInt(), dp(400))
+            val h = dp(when {
+                a == null -> 120
+                a.kind == "call" -> 172
+                (a.kind == "music" || a.kind == "lyrics") && a.lyric != null -> 252
+                a.kind == "music" || a.kind == "lyrics" -> 208
+                a.actions.isNotEmpty() -> 190
+                else -> 158
+            })
+            val x = (cx - w / 2).coerceIn(dp(6), maxOf(dp(6), screenW - w - dp(6))) + offX
+            val y = maxOf(dp(4), cy - dp(30)) + offY
+            return Geom(x, y, w, h)
         }
-        if (!expanded && dev.cutout == CutoutKind.LEFT_PUNCH) params.x += dev.cutoutCenterX
-        if (!expanded && dev.cutout == CutoutKind.RIGHT_PUNCH)
-            params.x -= (dev.widthPx - dev.cutoutCenterX)
+        val idle = a == null
+        val baseW = when {
+            idle -> cutW + dp(64)
+            alert -> dp(270)
+            dev.cutout == CutoutKind.LEFT_PUNCH || dev.cutout == CutoutKind.RIGHT_PUNCH -> dp(238)
+            else -> maxOf(dp(196), cutW + dp(158))
+        }
+        val w = (baseW * Prefs.widthScale / 100).coerceIn(dp(96), screenW - dp(12))
+        val h = maxOf(dp(Prefs.heightDp.coerceIn(30, 52)), cutH + dp(12))
+        val x = when (dev.cutout) {
+            CutoutKind.LEFT_PUNCH -> (cx - cutW / 2 - dp(12)).coerceAtLeast(dp(6))
+            CutoutKind.RIGHT_PUNCH -> (cx + cutW / 2 + dp(12) - w).coerceAtMost(screenW - w - dp(6))
+            else -> (cx - w / 2).coerceIn(dp(6), maxOf(dp(6), screenW - w - dp(6)))
+        } + offX
+        val y = maxOf(dp(2), cy - h / 2) + offY
+        return Geom(x, y, w, h)
     }
 
-    private fun animateSize(layout: LinearLayout, params: WindowManager.LayoutParams, expanded: Boolean) {
-        val targetW = dp(if (expanded) 320 else (170 * Prefs.widthScale / 100).coerceIn(120, 300))
-        val targetH = if (expanded) WindowManager.LayoutParams.WRAP_CONTENT else dp(Prefs.heightDp.coerceIn(30, 52))
-        val startW = if (params.width > 0) params.width else targetW
+    /** Compact content split AROUND the camera: left slot, camera gap, right slot. */
+    private fun buildCompact(a: ActivityItem, fg: Int): LinearLayout {
+        val dev = IslandBus.device
+        val cutWdp = ((dev?.cutoutWidthPx ?: dp(30)) / resources.displayMetrics.density).toInt()
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT)
+        }
+        fun gap(dpW: Int) = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(dpW), dp(1))
+        }
+        fun leftSlot(): View {
+            val slot = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            }
+            a.art?.let { bmp ->
+                slot.addView(ImageView(this).apply {
+                    setImageBitmap(bmp)
+                    layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+                    clipToOutline = true
+                    outlineProvider = object : android.view.ViewOutlineProvider() {
+                        override fun getOutline(v: View, o: android.graphics.Outline) {
+                            o.setRoundRect(0, 0, v.width, v.height, dp(7).toFloat())
+                        }
+                    }
+                })
+            } ?: slot.addView(text(a.icon, 15f, a.accent.toInt(), false))
+            if (a.kind !in setOf("music", "lyrics")) {
+                slot.addView(text(" " + a.title.take(16), 13f, fg, true))
+            }
+            return slot
+        }
+        fun rightSlot(): View {
+            val label = when {
+                a.kind == "music" || a.kind == "lyrics" ->
+                    if (Music.now?.playing == true) "▂▄▆▄▂" else "⏸"
+                a.value.isNotBlank() -> a.value
+                else -> a.subtitle.take(14)
+            }
+            return text(label, 13f, a.accent.toInt(), true)
+        }
+        when (dev?.cutout) {
+            CutoutKind.LEFT_PUNCH -> {
+                row.addView(gap(cutWdp + 14)); row.addView(leftSlot())
+                row.addView(gap(10)); row.addView(rightSlot())
+            }
+            CutoutKind.RIGHT_PUNCH -> {
+                row.addView(leftSlot()); row.addView(gap(10)); row.addView(rightSlot())
+                row.addView(gap(cutWdp + 14))
+            }
+            else -> {
+                row.addView(leftSlot())
+                row.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(1), 1f)
+                })
+                // camera gap: nothing drawn where the punch-hole sits
+                row.addView(gap(cutWdp + 16))
+                row.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(1), 1f)
+                })
+                row.addView(rightSlot())
+            }
+        }
+        return row
+    }
+
+    /** Morph x/y/width/height together — one shape, spring-ish overshoot. */
+    private fun applyGeometry(layout: LinearLayout, params: WindowManager.LayoutParams,
+                              g: Geom, animate: Boolean) {
+        params.gravity = Gravity.TOP or Gravity.START
         animator?.cancel()
-        if (startW == targetW) { params.width = targetW; params.height = targetH; return }
-        animator = ValueAnimator.ofInt(startW, targetW).apply {
-            duration = Prefs.animMs.toLong().coerceIn(120, 900)
-            interpolator = DecelerateInterpolator()
+        val startX = params.x; val startY = params.y
+        val startW = if (params.width > 0) params.width else g.w
+        val startH = if (params.height > 0) params.height else g.h
+        if (!animate || (startX == g.x && startY == g.y && startW == g.w && startH == g.h)) {
+            params.x = g.x; params.y = g.y; params.width = g.w; params.height = g.h
+            runCatching { wm?.updateViewLayout(layout, params) }; return
+        }
+        animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = Prefs.animMs.toLong().coerceIn(160, 900)
+            interpolator = OvershootInterpolator(0.85f)
             addUpdateListener {
-                params.width = it.animatedValue as Int; params.height = targetH
+                val t = it.animatedValue as Float
+                params.x = (startX + (g.x - startX) * t).toInt()
+                params.y = (startY + (g.y - startY) * t).toInt()
+                params.width = (startW + (g.w - startW) * t).toInt()
+                params.height = (startH + (g.h - startH) * t).toInt()
                 runCatching { wm?.updateViewLayout(layout, params) }
             }
             start()
         }
-        params.height = targetH
     }
 
     override fun onDestroy() {

@@ -68,6 +68,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        // Synchronous first detection (profile fallback if insets not ready):
+        // the Device card must never sit on Detecting / 0x0.
+        if (IslandBus.device == null) IslandBus.device = DeviceProfile.fromInsets(this, null)
         window.decorView.setOnApplyWindowInsetsListener { v, insets ->
             IslandBus.device = DeviceProfile.fromInsets(this, insets)
             IslandBus.notifyChanged()
@@ -139,6 +142,11 @@ fun Onboarding(done: () -> Unit) {
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(onClick = { openOverlaySettings(ctx) }, Modifier.fillMaxWidth().height(50.dp),
                     shape = RoundedCornerShape(50)) { Text("Grant overlay permission", color = Color.White) }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = {
+                    ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                }, Modifier.fillMaxWidth().height(50.dp),
+                    shape = RoundedCornerShape(50)) { Text("Grant notification access", color = Color.White) }
             }
         }
     }
@@ -158,8 +166,15 @@ fun Home() {
     val scope = rememberCoroutineScope()
     var tab by remember { mutableStateOf("Home") }
     var refresh by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { delay(1000); refresh++; Music.poll(ctx) } }
-    val dev = IslandBus.device
+    var dev by remember { mutableStateOf(IslandBus.device) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(700); refresh++; Music.poll(ctx)
+            val fresh = IslandBus.device
+            if (fresh != null && fresh != dev) dev = fresh
+        }
+    }
+    val tick = refresh // read it: recompose on every poll
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp).padding(top = 48.dp, bottom = 16.dp),
@@ -189,15 +204,27 @@ fun Home() {
                             colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)) {
                             Text("Start island", fontWeight = FontWeight.Bold)
                         }
+                        OutlinedButton(onClick = {
+                            Prefs.setBool("enabled", false)
+                            ctx.stopService(Intent(ctx, IslandService::class.java)); refresh++
+                        }, Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(50)) {
+                            Text("Stop island", color = Color.White)
+                        }
                     }
                     SectionCard("Device") {
-                        InfoRow("Profile", dev?.profileName ?: "Detecting…")
-                        InfoRow("Model", "${dev?.manufacturer ?: ""} ${dev?.model ?: ""}".trim())
-                        InfoRow("Android", "${dev?.android ?: ""} (SDK ${dev?.sdk ?: ""})")
-                        InfoRow("Display", "${dev?.widthPx ?: 0} × ${dev?.heightPx ?: 0} · ${dev?.density ?: 0f}x")
-                        InfoRow("Camera", "${dev?.cutout ?: "…"} · x=${dev?.cutoutCenterX ?: 0}px")
-                        InfoRow("Detected via", dev?.source ?: "…")
-                        InfoRow("Status bar", "${dev?.statusBarPx ?: 0}px")
+                        val d = dev
+                        if (d == null) {
+                            Text("Detecting device…", color = Dim, fontSize = 14.sp)
+                        } else {
+                            InfoRow("Profile", d.profileName)
+                            InfoRow("Model", "${d.manufacturer} ${d.model}")
+                            InfoRow("Android", "${d.android} (SDK ${d.sdk})")
+                            InfoRow("Display", "${d.widthPx} × ${d.heightPx} · ${d.density}x")
+                            InfoRow("Camera", "${d.cutout} · centre ${d.cutoutCenterX},${d.cutoutCenterY}px")
+                            InfoRow("Cutout size", "${d.cutoutWidthPx} × ${d.cutoutHeightPx}px")
+                            InfoRow("Detected via", d.source)
+                            InfoRow("Status bar", "${d.statusBarPx}px")
+                        }
                     }
                     MusicCard()
                     SectionCard("Live activities") {
@@ -264,7 +291,7 @@ fun IslandPreview() {
     }
 }
 @Composable fun ToggleRow(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
-    var v by remember(label) { mutableStateOf(value) }
+    var v by remember(label, value) { mutableStateOf(value) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), fontSize = 15.sp)
         Switch(checked = v, onCheckedChange = { v = it; onChange(it) },
@@ -325,20 +352,21 @@ fun MusicCard() {
 @Composable
 fun ActivityButtons(ctx: Context, scope: kotlinx.coroutines.CoroutineScope, changed: () -> Unit) {
     var status by remember { mutableStateOf("") }
+    fun show(item: ActivityItem) { startIsland(ctx); IslandBus.show(item, true) }
     val buttons: List<Pair<String, () -> Unit>> = listOf(
-        "Battery" to { IslandBus.show(Features.battery(ctx), true) },
-        "Torch" to { IslandBus.show(Features.torch(ctx), true) },
-        "DND" to { IslandBus.show(Features.dnd(ctx), true) },
-        "Hotspot" to { IslandBus.show(Features.hotspot(ctx), true) },
+        "Battery" to { show(Features.battery(ctx)) },
+        "Torch" to { show(Features.torch(ctx)) },
+        "DND" to { show(Features.dnd(ctx)) },
+        "Hotspot" to { show(Features.hotspot(ctx)) },
         "Calendar" to {
             val item = Features.nextCalendar(ctx)
-            if (item != null) IslandBus.show(item, true)
+            if (item != null) show(item)
             else status = "Calendar permission/event nahi mila — Settings me permission do."
         },
         "Weather" to {
             scope.launch {
                 val item = withContext(Dispatchers.IO) { Features.weather(ctx) }
-                if (item != null) IslandBus.show(item, true)
+                if (item != null) show(item)
                 else status = "Location permission ya location nahi mila — weather fake nahi dikhayenge."
             }
         },
@@ -450,8 +478,16 @@ fun SettingsScreen(changed: () -> Unit) {
         SliderRow("Corner radius dp", Prefs.radiusDp, 12, 40) { Prefs.setInt("radiusDp", it); IslandBus.notifyChanged(); changed() }
         SliderRow("Animation ms", Prefs.animMs, 150, 800) { Prefs.setInt("animMs", it); changed() }
         SliderRow("Opacity %", Prefs.transparency, 50, 100) { Prefs.setInt("transparency", it); IslandBus.notifyChanged(); changed() }
+        OutlinedButton(onClick = {
+            listOf("offX" to 0, "offY" to 0, "widthScale" to 100, "heightDp" to 36,
+                "radiusDp" to 28, "animMs" to 380, "transparency" to 100)
+                .forEach { (k, v) -> Prefs.setInt(k, v) }
+            IslandBus.notifyChanged(); changed()
+        }, Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(50)) {
+            Text("Reset calibration", color = Color.White)
+        }
     }
-    SectionCard("Theme") {
+    SectionCard("Island theme") {
         listOf("AMOLED Black", "Dark Grey", "Light", "Nothing Mono").forEach { t ->
             Row(Modifier.fillMaxWidth().clickable {
                 Prefs.setStr("theme", t); IslandBus.notifyChanged(); changed()
@@ -470,7 +506,7 @@ fun SettingsScreen(changed: () -> Unit) {
             "hotspot" to "Hotspot", "weather" to "Weather", "calendar" to "Calendar",
             "notification" to "Notifications", "alarm" to "Alarms", "download" to "Downloads"
         ).forEach { (kind, label) ->
-            ToggleRow(label, Prefs.feature(kind)) { Prefs.setBool("feat_$kind", it); changed() }
+            ToggleRow(label, Prefs.feature(kind)) { Prefs.setBool("feat_$kind", it); if (!it) IslandBus.clear(kind); changed() }
         }
     }
     SectionCard("Permissions") {
@@ -496,7 +532,7 @@ fun SettingsScreen(changed: () -> Unit) {
         }
     }
     SectionCard("About") {
-        InfoRow("Version", "0.2.0-test")
+        InfoRow("Version", "0.3.0-test")
         InfoRow("Release", "Testing only — release nahi abhi")
         Text("Dotly is an original app. Lyrics data: lrc.red (credited) with LRCLIB fallback. " +
             "Weather: Open-Meteo. No notification content leaves the phone.",
@@ -506,7 +542,7 @@ fun SettingsScreen(changed: () -> Unit) {
 
 @Composable
 fun SliderRow(label: String, value: Int, min: Int, max: Int, onChange: (Int) -> Unit) {
-    var v by remember(label) { mutableFloatStateOf(value.toFloat()) }
+    var v by remember(label, value) { mutableFloatStateOf(value.toFloat()) }
     Column {
         Row(Modifier.fillMaxWidth()) {
             Text(label, Modifier.weight(1f), fontSize = 14.sp)

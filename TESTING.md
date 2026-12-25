@@ -9,3 +9,6 @@
 6. Charger lagao → charging pill %. Torch/DND/Hotspot/Calendar/Weather buttons.
 7. Settings calibration X/Y ghumao → pill live move ho. Theme badlo.
 8. Screenshot + jo nahi chala woh batao. Release testing ke baad hi.
+9. 0.3.0: Device card me asli values (0x0/Detecting nahi)? Idle pill camera
+   ko merge karke baitha? Music compact me art left, waveform right, camera
+   beech me gayab? Expanded tap-outside se band? Stop island kaam kare?

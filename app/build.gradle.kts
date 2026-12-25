@@ -1,6 +1,6 @@
 plugins{id("com.android.application");id("org.jetbrains.kotlin.android");id("org.jetbrains.kotlin.plugin.compose")}
 android{namespace="com.flamex111.dotly";compileSdk=35
- defaultConfig{applicationId="com.flamex111.dotly";minSdk=29;targetSdk=35;versionCode=2;versionName="0.2.0-test"}
+ defaultConfig{applicationId="com.flamex111.dotly";minSdk=29;targetSdk=35;versionCode=3;versionName="0.3.0-test"}
  buildTypes{release{isMinifyEnabled=false}}
  buildFeatures{compose=true}
  compileOptions{sourceCompatibility=JavaVersion.VERSION_17;targetCompatibility=JavaVersion.VERSION_17}

@@ -1,4 +1,4 @@
-# Dotly feature report — 0.2.0-test
+# Dotly feature report — 0.3.0-test
 
 Sach: code + CI build verify hota hai; phone par Krishna ka test hi final proof
 hai. Neeche classification usi hisab se hai.
@@ -37,3 +37,23 @@ post-notifications, Bluetooth connect.
   per-app notification picker UI (toggle storage ready, UI pending),
   volume/screenshot/recording/clipboard activities, ride/delivery parsing,
   release signing (testing build only, Krishna ke bolne par release).
+
+## 0.3.0 critical fix (Krishna device test ke baad)
+Root causes mile aur fix hue:
+- Device card Detecting/0x0: Compose me `refresh` likha jata tha, padha kabhi
+  nahi, aur `dev` ek baar ka stale read tha — card freeze tha. Ab synchronous
+  first detection + 700ms state polling; fake zero values hata diye.
+- Island floating pill tha: position gravity-centre + status-bar fraction thi,
+  camera se koi lena-dena nahi. Ab geometry cutout rect se banti hai — island
+  camera par vertically centred, camera black shape ke andar merge, compact
+  content camera ke dono side split (left slot / camera gap / right slot),
+  left-punch par camera se right grow, right-punch par left grow.
+- Expanded alag card jaisa tha: ab x/y/width/height ek saath morph
+  (overshoot spring), expanded top me camera merged, content uske neeche.
+- Tap-outside collapse nahi tha: FLAG_WATCH_OUTSIDE_TOUCH + ACTION_OUTSIDE.
+- Activity buttons island band ho toh kuch dikhate nahi the: ab pehle island
+  start, phir activity. Stop island button + calibration reset add.
+- Toggle/slider stale state (remember bina value key) fix.
+
+Acceptance: CI build pass hona chahiye; camera merge, device values, buttons
+aur tap-outside ka final proof Krishna ke Phone (2a) test se hi hoga.
