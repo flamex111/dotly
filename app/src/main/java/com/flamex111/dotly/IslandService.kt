@@ -106,7 +106,7 @@ class IslandService : Service() {
             PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, ch).setContentTitle("Dotly island running")
             .setContentText("Tap to open settings").setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentIntent(open).setOngoing(true).setSilent(true).setOnlyAlertOnce(true)
+            .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_SERVICE).setVisibility(Notification.VISIBILITY_SECRET).build()
     }
 
