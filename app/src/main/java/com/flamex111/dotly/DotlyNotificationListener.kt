@@ -24,16 +24,16 @@ class DotlyNotificationListener : NotificationListenerService() {
         }
         val item = when {
             n.category == Notification.CATEGORY_CALL -> ActivityItem(
-                "call", "📞", title.ifBlank { "Call" }, text, "", 0xFF34C759, 100,
+                "call", "call", title.ifBlank { "Call" }, text, "", 0xFF34C759, 100,
                 pkg = sbn.packageName, actions = notifActions.ifEmpty { listOfNotNull(openAction) })
             pkg.contains("maps") || pkg.contains("waze") || n.category == Notification.CATEGORY_NAVIGATION ->
-                ActivityItem("navigation", "🧭", title, listOf(text, sub).filter { it.isNotBlank() }.joinToString(" · "),
+                ActivityItem("navigation", "navigation", title, listOf(text, sub).filter { it.isNotBlank() }.joinToString(" · "),
                     "", 0xFF0A84FF, 80, pkg = sbn.packageName,
                     actions = listOfNotNull(openAction))
             pkg.contains("clock") || title.contains("timer", true) -> ActivityItem(
-                "timer", "⏳", title, text, "", 0xFFFF9F0A, 70, pkg = sbn.packageName)
+                "timer", "timer", title, text, "", 0xFFFF9F0A, 70, pkg = sbn.packageName)
             n.category == Notification.CATEGORY_ALARM -> ActivityItem(
-                "alarm", "⏰", title.ifBlank { "Alarm" }, text, "", 0xFFFF9F0A, 90,
+                "alarm", "alarm", title.ifBlank { "Alarm" }, text, "", 0xFFFF9F0A, 90,
                 pkg = sbn.packageName, actions = notifActions)
             n.category == Notification.CATEGORY_TRANSPORT || pkg.contains("spotify") ||
                 pkg.contains("music") || pkg.contains("wavr") || pkg.contains("saavn") || pkg.contains("wynk") -> {
@@ -42,11 +42,11 @@ class DotlyNotificationListener : NotificationListenerService() {
             e.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE) ||
                 e.getInt(Notification.EXTRA_PROGRESS_MAX) > 0 -> {
                 val max = e.getInt(Notification.EXTRA_PROGRESS_MAX); val prog = e.getInt(Notification.EXTRA_PROGRESS)
-                ActivityItem("download", "⬇️", title.ifBlank { "Downloading" }, text,
+                ActivityItem("download", "download", title.ifBlank { "Downloading" }, text,
                     if (max > 0) "${prog * 100 / max}%" else "", 0xFF0A84FF, 60,
                     pkg = sbn.packageName, progress = if (max > 0) prog.toFloat() / max else null)
             }
-            title.isNotBlank() -> ActivityItem("notification", "🔔", title, text, "",
+            title.isNotBlank() -> ActivityItem("notification", "bell", title, text, "",
                 0xFFFFFFFF, 65, pkg = sbn.packageName,
                 actions = notifActions.ifEmpty { listOfNotNull(openAction) })
             else -> null

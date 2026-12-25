@@ -75,14 +75,14 @@ object Music {
         val showLyrics = Prefs.feature("lyrics") && cur != null && IslandBus.mode == IslandMode.EXPANDED
         IslandBus.show(ActivityItem(
             kind = if (showLyrics) "lyrics" else "music",
-            icon = if (n.playing) "▶" else "⏸",
+            icon = "music",
             title = n.title, subtitle = n.artist,
-            value = if (n.playing) "♪" else "⏸",
+            value = "",
             accent = 0xFFFF9F0A, priority = 40, pkg = n.pkg, art = n.art,
             lyric = cur?.text, nextLyric = next?.text,
             progress = if (n.durationMs > 0) (n.positionMs.toFloat() / n.durationMs).coerceIn(0f, 1f) else null,
             actions = listOf(
-                "⏮" to { prev() }, (if (n.playing) "⏸" else "▶") to { toggle() }, "⏭" to { next() }
+                "prev" to { prev() }, (if (n.playing) "pause" else "play") to { toggle() }, "next" to { next() }
             )
         ))
     }

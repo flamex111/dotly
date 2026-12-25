@@ -28,7 +28,7 @@ object Features {
         val status = i?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
         val saver = (c.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isPowerSaveMode == true
-        return ActivityItem("battery", if (charging) "⚡" else "🔋",
+        return ActivityItem("battery", if (charging) "battery" else "battery",
             when { charging -> "Charging"; pct <= 15 -> "Battery low"; else -> "Battery" },
             if (saver) "Battery saver on" else "", "$pct%",
             if (pct <= 15 && !charging) 0xFFFF453A else 0xFF34C759, 50, progress = pct / 100f)
@@ -44,7 +44,7 @@ object Features {
             } ?: cm.cameraIdList.firstOrNull()
             if (id != null) { cm.setTorchMode(id, target); torchOn = target }
         } catch (e: Exception) { }
-        return ActivityItem("torch", "🔦", if (torchOn) "Torch on" else "Torch off", "", "",
+        return ActivityItem("torch", "torch", if (torchOn) "Torch on" else "Torch off", "", "",
             0xFFFFCC00, 45, actions = listOf((if (torchOn) "Turn off" else "Turn on") to { IslandBus.show(torch(c)) }))
     }
 
@@ -52,7 +52,7 @@ object Features {
         val nm = c.getSystemService(NotificationManager::class.java)
         val on = nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
         val canToggle = nm.isNotificationPolicyAccessGranted
-        return ActivityItem("dnd", "⛔", if (on) "DND on" else "DND off",
+        return ActivityItem("dnd", "dnd", if (on) "DND on" else "DND off",
             if (canToggle) "" else "Policy access needed", "", 0xFFBF5AF2, 45,
             actions = listOf((if (on) "Turn off" else "Turn on") to {
                 if (canToggle) {
@@ -67,7 +67,7 @@ object Features {
     fun hotspot(c: Context): ActivityItem {
         val wm = c.applicationContext.getSystemService(WifiManager::class.java)
         val on = try { wm.javaClass.getMethod("isWifiApEnabled").invoke(wm) as Boolean } catch (e: Exception) { false }
-        return ActivityItem("hotspot", "📶", "Hotspot", "Android restricts toggling — opens settings",
+        return ActivityItem("hotspot", "hotspot", "Hotspot", "Android restricts toggling — opens settings",
             if (on) "On" else "Off", 0xFF0A84FF, 35,
             actions = listOf("Settings" to {
                 val i = Intent("android.settings.TETHER_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -90,7 +90,7 @@ object Features {
                 if (it.moveToFirst()) {
                     val begin = it.getLong(1); val mins = ((begin - now) / 60000).toInt()
                     val fmt = SimpleDateFormat("h:mm a", Locale.getDefault())
-                    return ActivityItem("calendar", "📅", it.getString(0) ?: "Event",
+                    return ActivityItem("calendar", "calendar", it.getString(0) ?: "Event",
                         listOfNotNull(it.getString(3)?.takeIf { s -> s.isNotBlank() },
                             "${fmt.format(Date(begin))} – ${fmt.format(Date(it.getLong(2)))}").joinToString(" · "),
                         if (mins < 60) "in ${mins}m" else "in ${mins / 60}h", 0xFFFF453A, 55)
@@ -130,10 +130,10 @@ object Features {
         } catch (e: Exception) { null }
     }
     private fun weatherLabel(code: Int): Pair<String, String> = when (code) {
-        0 -> "☀️" to "Clear"; 1, 2 -> "🌤️" to "Partly cloudy"; 3 -> "☁️" to "Overcast"
-        45, 48 -> "🌫️" to "Fog"; 51, 53, 55, 56, 57 -> "🌦️" to "Drizzle"
-        61, 63, 65, 66, 67, 80, 81, 82 -> "🌧️" to "Rain"
-        71, 73, 75, 77, 85, 86 -> "🌨️" to "Snow"; 95, 96, 99 -> "⛈️" to "Thunderstorm"
-        else -> "🌡️" to "Weather"
+        0 -> "weather" to "Clear"; 1, 2 -> "weather" to "Partly cloudy"; 3 -> "weather" to "Overcast"
+        45, 48 -> "weather" to "Fog"; 51, 53, 55, 56, 57 -> "weather" to "Drizzle"
+        61, 63, 65, 66, 67, 80, 81, 82 -> "weather" to "Rain"
+        71, 73, 75, 77, 85, 86 -> "weather" to "Snow"; 95, 96, 99 -> "weather" to "Thunderstorm"
+        else -> "weather" to "Weather"
     }
 }

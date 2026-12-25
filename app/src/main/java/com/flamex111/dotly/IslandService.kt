@@ -61,12 +61,12 @@ class IslandService : Service() {
                 Intent.ACTION_POWER_DISCONNECTED -> IslandBus.show(Features.battery(c), alert = true)
                 Intent.ACTION_BATTERY_LOW -> IslandBus.show(Features.battery(c), alert = true)
                 Intent.ACTION_AIRPLANE_MODE_CHANGED -> IslandBus.show(ActivityItem(
-                    "airplane", "✈️", if (Settings.Global.getInt(contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1)
+                    "airplane", "airplane", if (Settings.Global.getInt(contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1)
                         "Flight mode on" else "Flight mode off", "", "", 0xFFFF9F0A, 45), alert = true)
                 AudioManager.ACTION_HEADSET_PLUG -> if (i.getIntExtra("state", 0) == 1)
-                    IslandBus.show(ActivityItem("audio", "🎧", "Headphones connected", "", "", 0xFFFFFFFF, 45), alert = true)
+                    IslandBus.show(ActivityItem("audio", "headphones", "Headphones connected", "", "", 0xFFFFFFFF, 45), alert = true)
                 "android.bluetooth.device.action.ACL_CONNECTED" -> IslandBus.show(ActivityItem(
-                    "bluetooth", "🎧", "Bluetooth connected", "", "", 0xFF0A84FF, 45), alert = true)
+                    "bluetooth", "headphones", "Bluetooth connected", "", "", 0xFF0A84FF, 45), alert = true)
                 Intent.ACTION_USER_PRESENT -> render()
             }
         }
@@ -166,13 +166,13 @@ class IslandService : Service() {
         if (Clocks.timerRunning) {
             if (Clocks.timerDone()) {
                 Clocks.timerReset(); vibrate()
-                IslandBus.show(ActivityItem("timer", "⏳", "Timer done", "", "0:00", 0xFFFF9F0A, 95), alert = true)
-            } else IslandBus.show(ActivityItem("timer", "⏳", "Timer", "",
+                IslandBus.show(ActivityItem("timer", "timer", "Timer done", "", "0:00", 0xFFFF9F0A, 95), alert = true)
+            } else IslandBus.show(ActivityItem("timer", "timer", "Timer", "",
                 Clocks.fmtH(Clocks.timerLeft()), 0xFFFF9F0A, 70,
                 progress = if (Clocks.timerTotalMs > 0) 1f - Clocks.timerLeft().toFloat() / Clocks.timerTotalMs else null,
                 actions = listOf("Pause" to { Clocks.timerStartPause() }, "Reset" to { Clocks.timerReset(); IslandBus.clear("timer") })))
         }
-        if (Clocks.swRunning) IslandBus.show(ActivityItem("stopwatch", "⏱️", "Stopwatch", "",
+        if (Clocks.swRunning) IslandBus.show(ActivityItem("stopwatch", "stopwatch", "Stopwatch", "",
             Clocks.fmt(Clocks.swElapsed(), true), 0xFF64D2FF, 60,
             actions = listOf("Lap" to { Clocks.swLap() }, "Pause" to { Clocks.swStartPause() })))
     }
@@ -221,7 +221,7 @@ class IslandService : Service() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             }
-            row.addView(text("●", 9f, Color.rgb(255, 59, 48), false))
+            row.addView(iconView("waveform", Color.rgb(255, 59, 48), 16))
             layout.addView(row)
         } else if (!expanded) {
             layout.addView(buildCompact(a, fg))
@@ -237,8 +237,8 @@ class IslandService : Service() {
             row.addView(ImageView(this).apply {
                 setImageBitmap(bmp); layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginEnd = dp(12) }
             })
-        } ?: row.addView(text(a.icon, 26f, a.accent.toInt(), false).apply {
-            (layoutParams as? LinearLayout.LayoutParams)?.marginEnd = dp(12)
+        } ?: row.addView(iconView(a.kind, a.accent.toInt(), 30).apply {
+            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(12)
         })
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(text(a.title, 16f, fg, true))
@@ -279,7 +279,14 @@ class IslandService : Service() {
                     else -> Color.argb(40, 255, 255, 255)
                 }
                 btns.addView(TextView(this).apply {
-                    text = label; textSize = if (label.length <= 2) 20f else 15f
+                    val iconLabel = label in setOf("prev", "play", "pause", "next")
+                    if (iconLabel) {
+                        val d = androidx.core.content.ContextCompat.getDrawable(
+                            this@IslandService, iconRes(label))?.mutate()
+                        d?.setTint(Color.WHITE)
+                        setCompoundDrawablesWithIntrinsicBounds(d, null, null, null)
+                    } else text = label
+                    textSize = 15f
                     setTextColor(Color.WHITE); gravity = Gravity.CENTER
                     typeface = Typeface.DEFAULT_BOLD
                     setPadding(dp(18), dp(10), dp(18), dp(10))
@@ -350,6 +357,26 @@ class IslandService : Service() {
         return Geom(x, y, w, h)
     }
 
+    private fun iconRes(kind: String): Int = when (kind) {
+        "music" -> R.drawable.ic_music; "lyrics" -> R.drawable.ic_lyrics
+        "navigation" -> R.drawable.ic_navigation; "call" -> R.drawable.ic_call
+        "timer" -> R.drawable.ic_timer; "stopwatch" -> R.drawable.ic_stopwatch
+        "battery" -> R.drawable.ic_battery; "torch" -> R.drawable.ic_torch
+        "dnd" -> R.drawable.ic_dnd; "hotspot" -> R.drawable.ic_hotspot
+        "weather" -> R.drawable.ic_weather; "calendar" -> R.drawable.ic_calendar
+        "alarm" -> R.drawable.ic_alarm; "download" -> R.drawable.ic_download
+        "airplane" -> R.drawable.ic_airplane; "bluetooth", "audio" -> R.drawable.ic_headphones
+        "play" -> R.drawable.ic_play; "pause" -> R.drawable.ic_pause
+        "prev" -> R.drawable.ic_prev; "next" -> R.drawable.ic_next
+        "waveform" -> R.drawable.ic_waveform
+        else -> R.drawable.ic_bell
+    }
+
+    private fun iconView(kind: String, tint: Int, sizeDp: Int) = ImageView(this).apply {
+        setImageResource(iconRes(kind)); setColorFilter(tint)
+        layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+    }
+
     /** Compact content split AROUND the camera: left slot, camera gap, right slot. */
     private fun buildCompact(a: ActivityItem, fg: Int): LinearLayout {
         val dev = IslandBus.device
@@ -377,19 +404,18 @@ class IslandService : Service() {
                         }
                     }
                 })
-            } ?: slot.addView(text(a.icon, 15f, a.accent.toInt(), false))
+            } ?: slot.addView(iconView(a.kind, a.accent.toInt(), 19))
             if (a.kind !in setOf("music", "lyrics")) {
                 slot.addView(text(" " + a.title.take(16), 13f, fg, true))
             }
             return slot
         }
         fun rightSlot(): View {
-            val label = when {
-                a.kind == "music" || a.kind == "lyrics" ->
-                    if (Music.now?.playing == true) "▂▄▆▄▂" else "⏸"
-                a.value.isNotBlank() -> a.value
-                else -> a.subtitle.take(14)
+            if (a.kind == "music" || a.kind == "lyrics") {
+                return iconView(if (Music.now?.playing == true) "waveform" else "pause",
+                    a.accent.toInt(), 20)
             }
+            val label = if (a.value.isNotBlank()) a.value else a.subtitle.take(14)
             return text(label, 13f, a.accent.toInt(), true)
         }
         when (dev?.cutout) {

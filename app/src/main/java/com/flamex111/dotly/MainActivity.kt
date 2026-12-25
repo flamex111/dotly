@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -264,7 +265,15 @@ fun IslandPreview() {
         Box(Modifier.clip(RoundedCornerShape(50)).background(Color.Black)
             .padding(horizontal = 18.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(a?.icon ?: "●", color = Color(a?.accent ?: 0xFFFF3B30), fontSize = 14.sp)
+                Icon(painterResource(when (a?.kind) {
+                    "music" -> R.drawable.ic_music; "lyrics" -> R.drawable.ic_lyrics
+                    "navigation" -> R.drawable.ic_navigation; "call" -> R.drawable.ic_call
+                    "timer" -> R.drawable.ic_timer; "stopwatch" -> R.drawable.ic_stopwatch
+                    "battery" -> R.drawable.ic_battery; "torch" -> R.drawable.ic_torch
+                    "weather" -> R.drawable.ic_weather; "calendar" -> R.drawable.ic_calendar
+                    else -> R.drawable.ic_waveform
+                }), contentDescription = null,
+                    tint = Color(a?.accent ?: 0xFFFF3B30), modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text((a?.lyric ?: a?.title ?: "Dotly").take(28), color = Color.White,
                     fontWeight = FontWeight.Bold, fontSize = 14.sp)
@@ -331,11 +340,15 @@ fun MusicCard() {
             if (n.durationMs > 0) LinearProgressIndicator(
                 progress = { (n.positionMs.toFloat() / n.durationMs).coerceIn(0f, 1f) },
                 Modifier.fillMaxWidth(), color = Color.White, trackColor = Line)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                Text("⏮", fontSize = 26.sp, modifier = Modifier.clickable { Music.prev() }.padding(8.dp))
-                Text(if (n.playing) "⏸" else "▶", fontSize = 30.sp,
-                    modifier = Modifier.clickable { Music.toggle() }.padding(8.dp))
-                Text("⏭", fontSize = 26.sp, modifier = Modifier.clickable { Music.next() }.padding(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(R.drawable.ic_prev), "Previous", tint = Color.White,
+                    modifier = Modifier.size(30.dp).clickable { Music.prev() }.padding(4.dp))
+                Icon(painterResource(if (n.playing) R.drawable.ic_pause else R.drawable.ic_play),
+                    if (n.playing) "Pause" else "Play", tint = Color.White,
+                    modifier = Modifier.size(38.dp).clickable { Music.toggle() }.padding(4.dp))
+                Icon(painterResource(R.drawable.ic_next), "Next", tint = Color.White,
+                    modifier = Modifier.size(30.dp).clickable { Music.next() }.padding(4.dp))
             }
             val lyr = Music.lyrics
             Text(when {
