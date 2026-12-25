@@ -1,7 +1,11 @@
-# Dotly testing checklist
-1. APK install, overlay permission, Island start — pill upar aaya?
-2. Notification access on, music play — title/lyric pill me?
-3. Battery/Torch/DND/Hotspot/Timer/Stopwatch/Weather/Calendar/Navigation test buttons
-4. Camera position: Phone (2a) center pill sahi baitha? Left punch par grow right?
-5. Pill tap = expanded, dobara tap = compact
-Report: kya chala, kya nahi, screenshot.
+# Dotly testing checklist (Phone 2a pehle)
+1. APK install → onboarding → overlay + notification access grant → Start island.
+   Pill camera ke around baitha? Camera line me CENTER_PUNCH dikha (NONE nahi)?
+2. Spotify/Wavr me gaana chalao → pill me art + title, tap = expanded,
+   prev/play/next kaam kare, lyrics line badle. Lyrics tab: word sweep, line tap = seek.
+3. Maps navigation start → turn instruction pill me, tap Open = Maps.
+4. Call aaye → call pill, notification wale answer/decline buttons.
+5. Timer 5:00 / Stopwatch → pill countdown, app band karne par bhi chale.
+6. Charger lagao → charging pill %. Torch/DND/Hotspot/Calendar/Weather buttons.
+7. Settings calibration X/Y ghumao → pill live move ho. Theme badlo.
+8. Screenshot + jo nahi chala woh batao. Release testing ke baad hi.
