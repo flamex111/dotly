@@ -18,7 +18,7 @@ class DotlyNotificationListener : NotificationListenerService() {
         val openAction: Pair<String, () -> Unit>? = n.contentIntent?.let { pi ->
             "Open" to { runCatching { pi.send() } }
         }
-        val notifActions = (n.actions ?: emptyArray()).take(3).mapNotNull { a ->
+        val notifActions: List<Pair<String, () -> Unit>> = (n.actions ?: emptyArray()).take(3).mapNotNull { a ->
             val label = a.title?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             label to { runCatching { a.actionIntent.send() } }
         }
