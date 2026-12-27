@@ -29,8 +29,12 @@ fun islandAnchor(d: DeviceInfo): Anchor {
         "Centre" -> d.widthPx / 2
         else -> d.cutoutCenterX
     }
-    val below = Prefs.bool("floating",false) || d.widthPx > d.heightPx ||
-        (override=="Auto" && (d.cutout == CutoutKind.NONE || d.cutout == CutoutKind.NOTCH))
+    // On displays with no side cutout Android still puts the clock and indicators
+    // in the corners. A manual side preview must clear those system windows.
+    val sideWithoutLens = (override=="Left" && d.cutout!=CutoutKind.LEFT_PUNCH) ||
+        (override=="Right" && d.cutout!=CutoutKind.RIGHT_PUNCH)
+    val below = Prefs.bool("floating",false) || d.widthPx > d.heightPx || sideWithoutLens ||
+        d.cutout==CutoutKind.NOTCH || (override=="Auto" && d.cutout==CutoutKind.NONE)
     val cw = if (override=="Auto" && d.cutoutWidthPx>0) d.cutoutWidthPx else (20*dp).toInt()
     val f = IslandPolicy.compact(d.widthPx,dp,d.statusBarPx,cx,d.cutoutCenterY,cw,
         d.cutoutHeightPx,(Prefs.offsetX*dp).roundToInt(),(Prefs.offsetY*dp).roundToInt(),

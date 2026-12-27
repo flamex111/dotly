@@ -244,12 +244,27 @@ class IslandDeviceTest {
                 check(Prefs.str("anchor","")=="Right")
                 tap("Auto")
                 check(Prefs.str("anchor","")=="Auto")
+                tap("Centre")
                 tap("Float below status bar")
                 check(islandAnchor(checkNotNull(IslandBus.device)).below)
                 tap("Float below status bar")
+                tap("Auto")
             }
-            part("sizes") {
-                tap("Live")
+            tap("Live")
+            part("display") {
+                try {
+                    for((name,bounds) in listOf("small" to "672x1260","large" to "1176x1900","landscape" to "1470x756")) {
+                        phone.executeShellCommand("wm size $bounds")
+                        Thread.sleep(1000)
+                        capture("live-$name")
+                        tap("Player")
+                        capture("player-$name")
+                        tap("Live")
+                    }
+                } finally {
+                    phone.executeShellCommand("wm size 864x1920")
+                    Thread.sleep(1000)
+                }
             }
             main { publish(); loadLines() }
             part("multi") {
@@ -307,23 +322,6 @@ class IslandDeviceTest {
             main { Prefs.setStr("anchor","Auto"); Prefs.setBool("floating",true); IslandBus.notifyChanged() }
             capture("fit-below")
             main { Prefs.setBool("floating",false); IslandBus.notifyChanged() }
-            it.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
-            Thread.sleep(1200)
-            part("display") {
-                try {
-                    for((name,bounds) in listOf("small" to "672x1260","large" to "1176x1900","landscape" to "1470x756")) {
-                        phone.executeShellCommand("wm size $bounds")
-                        Thread.sleep(1000)
-                        capture("live-$name")
-                        tap("Player")
-                        capture("player-$name")
-                        tap("Live")
-                    }
-                } finally {
-                    phone.executeShellCommand("wm size reset")
-                    Thread.sleep(1000)
-                }
-            }
             main { session.release() }
         }
         check(problems.isEmpty()) { problems.joinToString() }

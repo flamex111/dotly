@@ -542,10 +542,14 @@ private fun startFromApp(c: Context) {
                     contentAlignment=Alignment.Center) { Text(choice,fontSize=12.sp,color=if(selected) Color.Black else Mist) }
             }
         }
-        Option("down","Float below status bar",Prefs.bool("floating",false)) {
-            Prefs.setBool("floating",it); IslandBus.notifyChanged()
+        if(a.below && !Prefs.bool("floating",false))
+            Hint("Floating below Android’s icons. Choose a matching punch hole to attach to the status bar.")
+        else {
+            Option("down","Float below status bar",Prefs.bool("floating",false)) {
+                Prefs.setBool("floating",it); IslandBus.notifyChanged()
+            }
+            Hint("Use this if Android takes taps near the camera. Wide notches and landscape float automatically.")
         }
-        Hint("Use this if Android takes taps near the camera. Wide notches and landscape use floating mode automatically.")
     }
     Sheet("Fine adjustment") {
         Adjustment("Horizontal","cameraX",Prefs.offsetX,-64,64)
@@ -576,7 +580,9 @@ private fun startFromApp(c: Context) {
 }
 fun location(d: DeviceInfo): String {
     val custom=Prefs.str("anchor","Auto")
-    return if (islandAnchor(d).below) "Floating" else if (custom!="Auto") custom else when(d.cutout) {
+    return if (islandAnchor(d).below) {
+        if(custom=="Left" || custom=="Right") "$custom floating" else "Floating"
+    } else if (custom!="Auto") custom else when(d.cutout) {
         CutoutKind.RIGHT_PUNCH -> "Right punch"
         CutoutKind.LEFT_PUNCH -> "Left punch"
         else -> "Centre punch"

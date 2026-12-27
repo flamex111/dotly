@@ -266,7 +266,14 @@ import kotlin.math.*
                 // Fade per line without allocating another full-screen compositing layer.
                 val distance=abs(i-maxOf(0,index))
                 val resting=when(distance) { 0,1 -> .54f; 2 -> .39f; else -> .24f }
-                alpha=resting+(1f-resting)*focus
+                val layout=state.layoutInfo
+                val item=layout.visibleItemsInfo.firstOrNull { it.index==i }
+                val fade=if(item==null || active) 1f else {
+                    val edge=minOf(item.offset-layout.viewportStartOffset,
+                        layout.viewportEndOffset-item.offset-item.size)
+                    ((edge+item.size*.08f)/(item.size*.48f)).coerceIn(0f,1f)
+                }
+                alpha=(resting+(1f-resting)*focus)*fade
                 scaleX=.88f+.12f*focus; scaleY=scaleX
                 transformOrigin=TransformOrigin(0f,.5f)
             }.then(if(Music.canSeek) Modifier.clickable { Music.seekTo(line.timeMs) } else Modifier)) {
