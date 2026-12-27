@@ -113,13 +113,19 @@ class IslandService : Service() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private inner class IslandLayout(ctx: Context) : LinearLayout(ctx) {
-        private var downY = 0f; private var downT = 0L
+        private var downY = 0f
+        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean =
+            IslandBus.mode != IslandMode.EXPANDED || super.onInterceptTouchEvent(ev)
         override fun onTouchEvent(ev: MotionEvent): Boolean {
             when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { downY = ev.rawY; downT = ev.eventTime }
+                MotionEvent.ACTION_DOWN -> { downY = ev.rawY }
                 MotionEvent.ACTION_UP -> {
                     val dy = ev.rawY - downY
                     if (kotlin.math.abs(dy) > dp(36)) {
+                        val cancel = MotionEvent.obtain(ev)
+                        cancel.action = MotionEvent.ACTION_CANCEL
+                        super.onTouchEvent(cancel)
+                        cancel.recycle()
                         // swipe down expands, swipe up collapses; consume so click does not also fire
                         IslandBus.mode = if (dy > 0) IslandMode.EXPANDED else IslandMode.COMPACT
                         IslandBus.expandedByUser = dy > 0; vibrate(); lastSignature = ""; render()
@@ -147,7 +153,7 @@ class IslandService : Service() {
             setPadding(dp(14), dp(6), dp(14), dp(6))
             isClickable = true
             setOnClickListener {
-                vibrate(); IslandBus.toggleExpanded()
+                vibrate(); IslandBus.toggleExpanded(); render()
             }
             setOnLongClickListener {
                 // Long-press: collapse back to compact / clear transient activity.
@@ -166,7 +172,7 @@ class IslandService : Service() {
         if (Build.VERSION.SDK_INT >= 30) {
             params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
-        params.gravity = Gravity.TOP or Gravity.START
+        params.gravity = Gravity.TOP or Gravity.LEFT
         // Real cutout rects arrive on the overlay window itself; without this
         // the service only ever had the synthetic profile rect (misalignment).
         layout.setOnApplyWindowInsetsListener { _, insets ->
@@ -212,6 +218,7 @@ class IslandService : Service() {
 
     private fun render() {
         val layout = root ?: return; val params = lp ?: return
+
         if (!Prefs.enabled) { layout.visibility = View.GONE; return }
         val a = IslandBus.current
         val expanded = IslandBus.mode == IslandMode.EXPANDED
@@ -223,16 +230,17 @@ class IslandService : Service() {
         val sig = listOf(a?.kind, a?.title, a?.subtitle, a?.value, a?.lyric, a?.nextLyric,
             expanded, alert, Music.now?.playing, a?.actions?.map { it.first },
             Prefs.offsetX, Prefs.offsetY, Prefs.widthScale, Prefs.heightDp, Prefs.radiusDp,
-            Prefs.transparency, Prefs.theme).joinToString("|")
+            Prefs.transparency, Prefs.theme, Prefs.bool("safeTouch")).joinToString("|")
         val geom = geometry(expanded, alert, a)
-        if (sig == lastSignature) {
+        if (sig == lastSignature && layout.visibility == View.VISIBLE) {
             updateLive(layout, a)
-            applyGeometry(layout, params, geom, animate = false); return
+            if (animator?.isRunning != true) applyGeometry(layout, params, geom, animate = false)
+            return
         }
         lastSignature = sig
         layout.visibility = View.VISIBLE
         layout.removeAllViews()
-        layout.setPadding(dp(16), dp(if (expanded) 34 else 4), dp(16), dp(if (expanded) 14 else 4))
+        layout.setPadding(dp(16), dp(if (!expanded) 4 else if (Prefs.bool("safeTouch")) 14 else 34), dp(16), dp(if (expanded) 14 else 4))
         // Island is ALWAYS opaque pure black with no border: the physical
         // camera is black, so any translucency/light theme/border breaks the
         // merge and the punch-hole shows as a separate dot. Theme = app only.
@@ -243,13 +251,21 @@ class IslandService : Service() {
         }
         val fg = Color.WHITE
         val dim = Color.argb(170, 255, 255, 255)
-        if (a == null) {
+        layout.contentDescription = if (expanded) "Collapse Dotly" else "Expand Dotly"
+        if (a == null && expanded) {
+            layout.addView(text("Dotly", 18f, fg, true))
+            layout.addView(text("No live activities", 14f, dim, false))
+        } else if (a == null) {
             // Idle: just the black capsule merged with the camera, red dot only.
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             }
             // nothing drawn: idle island is just black around the camera
-            layout.addView(row)
+            if (Prefs.bool("safeTouch")) {
+                layout.addView(android.widget.ImageView(this).apply {
+                    setImageResource(R.drawable.dotly_mark)
+                }, dp(58), dp(24))
+            } else layout.addView(row)
         } else if (!expanded) {
             layout.addView(buildCompact(a, fg))
         } else {
@@ -362,6 +378,13 @@ class IslandService : Service() {
         val cutH = if (dev.cutoutHeightPx > 0) dev.cutoutHeightPx else dp(30)
         val cx = dev.cutoutCenterX; val cy = dev.cutoutCenterY
         val offX = (Prefs.offsetX * density).toInt(); val offY = (Prefs.offsetY * density).toInt()
+        val safe = Prefs.bool("safeTouch")
+        val top = maxOf(dev.statusBarPx, dev.cutoutRect?.bottom ?: 0) + dp(4)
+        fun place(x: Int, y: Int, w: Int, h: Int): Geom {
+            val left = x.coerceIn(0, maxOf(0, screenW - w))
+            val upper = if (safe) maxOf(top, top + offY) else maxOf(0, y)
+            return Geom(left, upper, w, h)
+        }
         if (expanded) {
             val w = minOf((screenW * 0.94f).toInt(), dp(400))
             val h = dp(when {
@@ -374,7 +397,7 @@ class IslandService : Service() {
             })
             val x = (cx - w / 2).coerceIn(dp(6), maxOf(dp(6), screenW - w - dp(6))) + offX
             val y = maxOf(dp(4), cy - dp(30)) + offY
-            return Geom(x, y, w, h)
+            return place(x, y, w, h)
         }
         val idle = a == null
         val baseW = when {
@@ -384,14 +407,14 @@ class IslandService : Service() {
             else -> maxOf(dp(196), cutW + dp(158))
         }
         val w = (baseW * Prefs.widthScale / 100).coerceIn(dp(96), screenW - dp(12))
-        val h = maxOf(dp(Prefs.heightDp.coerceIn(30, 52)), cutH + dp(12))
+        val h = if (safe) dp(Prefs.heightDp.coerceIn(48, 52)) else maxOf(dp(Prefs.heightDp.coerceIn(30, 52)), cutH + dp(12))
         val x = when (dev.cutout) {
             CutoutKind.LEFT_PUNCH -> (cx - cutW / 2 - dp(12)).coerceAtLeast(dp(6))
             CutoutKind.RIGHT_PUNCH -> (cx + cutW / 2 + dp(12) - w).coerceAtMost(screenW - w - dp(6))
             else -> (cx - w / 2).coerceIn(dp(6), maxOf(dp(6), screenW - w - dp(6)))
         } + offX
         val y = maxOf(dp(2), cy - h / 2) + offY
-        return Geom(x, y, w, h)
+        return place(x, y, w, h)
     }
 
     private fun iconRes(kind: String): Int = when (kind) {
@@ -483,7 +506,7 @@ class IslandService : Service() {
     /** Morph x/y/width/height together — one shape, spring-ish overshoot. */
     private fun applyGeometry(layout: LinearLayout, params: WindowManager.LayoutParams,
                               g: Geom, animate: Boolean) {
-        params.gravity = Gravity.TOP or Gravity.START
+        params.gravity = Gravity.TOP or Gravity.LEFT
         if (params.x == g.x && params.y == g.y && params.width == g.w && params.height == g.h) return
         animator?.cancel()
         val startX = params.x; val startY = params.y
@@ -497,7 +520,7 @@ class IslandService : Service() {
             duration = Prefs.animMs.toLong().coerceIn(160, 900)
             interpolator = OvershootInterpolator(0.85f)
             addUpdateListener {
-                val t = it.animatedValue as Float
+                val t = (it.animatedValue as Float).coerceIn(0f, 1f)
                 params.x = (startX + (g.x - startX) * t).toInt()
                 params.y = (startY + (g.y - startY) * t).toInt()
                 params.width = (startW + (g.w - startW) * t).toInt()

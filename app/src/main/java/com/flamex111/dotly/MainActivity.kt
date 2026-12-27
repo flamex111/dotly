@@ -181,7 +181,8 @@ fun Home() {
             .padding(horizontal = 20.dp).padding(top = 48.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(12.dp).clip(CircleShape).background(Red))
+                Image(painterResource(R.drawable.dotly_mark), null,
+                    Modifier.size(68.dp, 32.dp).clip(CircleShape).background(Color.Black).padding(4.dp))
                 Spacer(Modifier.width(10.dp))
                 Text("Dotly", fontSize = 34.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
@@ -196,6 +197,12 @@ fun Home() {
                             Prefs.setBool("enabled", v); refresh++
                             if (v) startIsland(ctx) else ctx.stopService(Intent(ctx, IslandService::class.java))
                         }
+                        ToggleRow("Keep island below status bar", Prefs.bool("safeTouch")) { v ->
+                            Prefs.setBool("safeTouch", v)
+                            IslandBus.notifyChanged()
+                            refresh++
+                        }
+                        Text("Keep this on if taps near the camera open the notification shade or do nothing.", color = Dim, fontSize = 13.sp)
                         PermRow("Display over other apps", Settings.canDrawOverlays(ctx)) { openOverlaySettings(ctx) }
                         PermRow("Notification access (music, navigation, calls)", notificationAccessGranted(ctx)) {
                             ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -259,9 +266,10 @@ fun startIsland(ctx: Context) {
 
 @Composable
 fun IslandPreview() {
+    var open by remember { mutableStateOf(false) }
     val a = IslandBus.current
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Card).padding(22.dp),
-        contentAlignment = Alignment.Center) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Card)
+        .clickable { open = !open }.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.clip(RoundedCornerShape(50)).background(Color.Black)
             .padding(horizontal = 18.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -283,6 +291,12 @@ fun IslandPreview() {
                 }
             }
         }
+        Spacer(Modifier.height(8.dp))
+        if (open) {
+            Text(a?.title ?: "No live activities", fontWeight = FontWeight.Bold)
+            if (!a?.subtitle.isNullOrBlank()) Text(a!!.subtitle, color = Dim)
+        }
+        Text(if (open) "Tap to collapse preview" else "Tap to expand preview", color = Dim, fontSize = 13.sp)
     }
 }
 
