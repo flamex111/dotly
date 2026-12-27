@@ -18,7 +18,8 @@ data class ActivityItem(
     val value: String = "", val accent: Long = 0xFFFFFFFF, val priority: Int = 10,
     val lyric: String? = null, val nextLyric: String? = null, val pkg: String? = null,
     val art: Bitmap? = null, val progress: Float? = null, val actions: List<Pair<String, () -> Unit>> = emptyList(),
-    val expiresAt: Long = 0L
+    val expiresAt: Long = 0L,
+    val id: String = kind, val source: String = "", val detail: String = ""
 )
 
 object Prefs {
@@ -32,8 +33,10 @@ object Prefs {
     fun setStr(k: String, v: String) { sp?.edit()?.putString(k, v)?.apply() }
     val enabled get() = bool("enabled", true)
     val onboarded get() = bool("onboarded", false)
-    val offsetX get() = int("offX", 0); val offsetY get() = int("offY", 0)
-    val widthScale get() = int("widthScale", 100); val heightDp get() = int("heightDp", 36)
+    val offsetX get() = int("cameraX", 0); val offsetY get() = int("cameraY", 0)
+    // New camera calibration is independent of old floating-window offsets.
+    val widthScale get() = int("cameraScale", 100)
+    val heightDp get() = int("cameraHeight", 30)
     val radiusDp get() = int("radiusDp", 28); val animMs get() = int("animMs", 380)
     val transparency get() = int("transparency", 100)
     val theme get() = str("theme", "AMOLED Black"); val accent get() = int("accent", 0xFFFF3B30.toInt())
@@ -83,29 +86,33 @@ object DeviceProfile {
         val dm = c.resources.displayMetrics
         // Real display size even from a Service context / before first layout.
         var widthPx = dm.widthPixels; var heightPx = dm.heightPixels
+        var global = insets
         try {
             val wm = c.getSystemService(WindowManager::class.java)
-            val bounds = if (Build.VERSION.SDK_INT >= 30) wm?.maximumWindowMetrics?.bounds else null
+            val bounds = if (Build.VERSION.SDK_INT >= 30) wm?.currentWindowMetrics?.let {
+                global = it.windowInsets
+                it.bounds
+            } else null
             if (bounds != null && bounds.width() > 0) { widthPx = bounds.width(); heightPx = bounds.height() }
         } catch (e: Exception) { }
         val sbId = c.resources.getIdentifier("status_bar_height", "dimen", "android")
         val insetTop = if (Build.VERSION.SDK_INT >= 30)
-            insets?.getInsets(WindowInsets.Type.statusBars())?.top ?: 0 else 0
+            global?.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars())?.top ?: 0 else global?.stableInsetTop ?: 0
         val statusBar = when {
             insetTop > 0 -> insetTop
             sbId > 0 -> c.resources.getDimensionPixelSize(sbId)
             else -> (24 * dm.density).toInt()
         }
-        val rects = insets?.displayCutout?.boundingRects?.filter { !it.isEmpty }.orEmpty()
-        // The camera is the topmost, narrowest rect near the status bar.
-        val realRect = rects.filter { it.top <= statusBar * 2 }.minByOrNull { it.width() }
-            ?: rects.minByOrNull { it.top }
+        val rects = (global?.displayCutout ?: insets?.displayCutout)?.boundingRects?.filter { !it.isEmpty }.orEmpty()
+
+        val realRect = rects.filter { it.top <= statusBar && it.height() <= statusBar * 2 }
+            .map { Rect(it) }.reduceOrNull { a, b -> a.apply { union(b) } }
         val (profile, fallbackKind, fallbackFrac) = profileFor(Build.MODEL ?: "", Build.DEVICE ?: "")
         val detected = classify(realRect, widthPx)
         val kind: CutoutKind; val source: String; val rect: Rect?
         if (detected != CutoutKind.NONE && realRect != null) {
             kind = detected; rect = realRect; source = "DisplayCutout API"
-        } else if (fallbackKind != CutoutKind.NONE && widthPx > 0) {
+        } else if (fallbackKind != CutoutKind.NONE && widthPx > 0 && heightPx > widthPx) {
             // Synthetic rect from the device profile so the island can still
             // merge around the camera; replaced the moment real insets arrive.
             kind = fallbackKind; source = "Device profile fallback"
@@ -123,31 +130,6 @@ object DeviceProfile {
             cutoutCenterY = rect?.centerY() ?: (statusBar / 2),
             cutoutWidthPx = rect?.width() ?: 0, cutoutHeightPx = rect?.height() ?: 0
         )
-    }
-}
-
-object IslandBus {
-    @Volatile var current: ActivityItem? = null
-    @Volatile var mode: IslandMode = IslandMode.COMPACT
-    @Volatile var device: DeviceInfo? = null
-    @Volatile var expandedByUser = false
-    private val listeners = mutableListOf<() -> Unit>()
-    fun listen(l: () -> Unit) { synchronized(listeners) { listeners.add(l) } }
-    fun unlisten(l: () -> Unit) { synchronized(listeners) { listeners.remove(l) } }
-    fun notifyChanged() { synchronized(listeners) { listeners.toList() }.forEach { runCatching { it() } } }
-    fun show(a: ActivityItem, alert: Boolean = false) {
-        if (!Prefs.feature(a.kind)) return
-        val cur = current
-        if (cur == null || a.priority >= cur.priority || cur.kind == a.kind) {
-            current = a; if (alert && !expandedByUser) mode = IslandMode.ALERT
-            notifyChanged()
-        }
-    }
-    fun clear(kind: String) { if (current?.kind == kind) { current = null; mode = IslandMode.COMPACT; notifyChanged() } }
-    fun toggleExpanded() {
-        expandedByUser = mode != IslandMode.EXPANDED
-        mode = if (mode == IslandMode.EXPANDED) IslandMode.COMPACT else IslandMode.EXPANDED
-        notifyChanged()
     }
 }
 

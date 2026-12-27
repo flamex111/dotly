@@ -43,7 +43,7 @@ data class LyricsResult(val lines: List<LyricLine>, val provider: String, val sy
 
 object Lyrics {
     private const val UA = "Dotly/0.2 (https://github.com/flamex111/dotly; krishnaxvijay@gmail.com)"
-    private val cache = mutableMapOf<String, Pair<Long, LyricsResult?>>()
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, LyricsResult?>>()
     private val ISRC = Regex("[A-Z]{2}[A-Z0-9]{3}\\d{7}")
     private val VERSION_WORDS = setOf("live", "remix", "acoustic", "instrumental", "karaoke", "sped", "slowed", "reverb", "cover", "demo", "unplugged", "remaster", "remastered")
 
@@ -51,14 +51,15 @@ object Lyrics {
         val key = "$title|$artist|$durationMs".lowercase()
         cache[key]?.let { if (System.currentTimeMillis() - it.first < 12 * 3600_000L) return it.second }
         val result = lrcRed(title, artist, durationMs, isrc) ?: lrclib(title, artist, album, durationMs)
-        cache[key] = System.currentTimeMillis() to result
+            ?: artist.substringBefore(",").trim().takeIf { it.isNotBlank() && it != artist }?.let { lrclib(title, it, album, durationMs) }
+        if (result != null) { if (cache.size > 36) cache.clear(); cache[key] = System.currentTimeMillis() to result }
         return result
     }
 
     private fun get(url: String): String? = try {
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.setRequestProperty("User-Agent", UA); conn.setRequestProperty("X-Client-ID", UA)
-        conn.connectTimeout = 8000; conn.readTimeout = 8000; conn.instanceFollowRedirects = true
+        conn.connectTimeout = 3300; conn.readTimeout = 4000; conn.instanceFollowRedirects = true
         if (conn.responseCode in 200..299) conn.inputStream.bufferedReader().readText() else null
     } catch (e: Exception) { null }
 
@@ -102,7 +103,7 @@ object Lyrics {
             val lines = parseLrc(synced)
             if (lines.isNotEmpty()) return LyricsResult(lines, "LRCLIB", true)
         }
-        val plain = o.optString("plainLyrics")
+        val plain = if (o.isNull("plainLyrics")) "" else o.optString("plainLyrics")
         return if (plain.isNotBlank()) LyricsResult(emptyList(), "LRCLIB", false, plain) else null
     }
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
@@ -120,6 +121,7 @@ object Lyrics {
     // ---- TTML (adapted from Wavr TtmlLyrics) ----
     private data class Piece(val start: Long, val end: Long, val text: String)
     fun parseTtml(ttml: String): List<LyricLine> = try {
+        require(!ttml.contains("<!DOCTYPE", ignoreCase = true))
         val factory = DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = false
             listOf("http://apache.org/xml/features/disallow-doctype-decl").forEach { runCatching { setFeature(it, true) } }
