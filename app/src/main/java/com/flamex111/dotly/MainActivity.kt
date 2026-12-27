@@ -197,7 +197,7 @@ fun listenerSettings(c: Context) {
     Box(Modifier.fillMaxWidth().clip(shape).background(Color(0xFF101214)).border(1.dp,Hairline,shape)
         .animateContentSize(animationSpec=androidx.compose.animation.core.tween(300))) {
         if(on && current!=null && open) {
-            Expanded(current,lyrics,{lyrics=!lyrics},{open=false},select={ pinned=it })
+            Expanded(current,lyrics,{lyrics=!lyrics},{open=false},openPlayer={ navigate(1) })
         } else {
             Atmosphere(current?.art,Modifier.matchParentSize())
             val spec=islandAnchor(device)
@@ -323,6 +323,8 @@ private fun startFromApp(c: Context) {
                     "torch" -> item?.title=="Torch on"
                     "timer" -> item!=null && Clocks.timerRunning
                     "stopwatch" -> item!=null && Clocks.swRunning
+                    "dnd" -> item?.title=="DND on"
+                    "hotspot" -> item?.value=="On"
                     else -> item!=null
                 }
                 Column(Modifier.weight(1f).clip(RoundedCornerShape(22.dp))
@@ -344,6 +346,7 @@ private fun startFromApp(c: Context) {
                     }
                     Spacer(Modifier.height(7.dp))
                     Label(when {
+                        k=="battery" && item!=null -> item.value
                         k=="timer" && item?.actions?.isNotEmpty()==true -> if(active) "Pause timer" else "Resume"
                         k=="stopwatch" && item!=null -> if(active) "Pause watch" else "Resume"
                         else -> label

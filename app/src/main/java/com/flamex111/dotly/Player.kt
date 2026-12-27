@@ -35,13 +35,20 @@ import kotlin.math.*
         } while(n.playing)
     }
 
-@Composable fun MusicBody(lines: Boolean, toggle: ()->Unit, full: Boolean=false, importer: (()->Unit)?=null) {
+@Composable fun MusicBody(lines: Boolean, toggle: ()->Unit, full: Boolean=false, openPlayer: (()->Unit)?=null, importer: (()->Unit)?=null) {
     val n=Music.now ?: return
     val item=IslandBus.items.firstOrNull { it.kind=="music" }
     val time=playbackTime(n,lines)
     val ctx=LocalContext.current
     val lyricsEnabled=Prefs.feature("lyrics") || Music.lyrics!=null || full
     val show=lyricsEnabled && lines
+    val open: (()->Unit)?=openPlayer ?: Music.launch?.let { intent ->
+        {
+            runCatching { intent.send() }.onSuccess { IslandBus.collapse() }
+                .onFailure { IslandBus.error="This media session has ended." }
+            Unit
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val small=maxWidth<310.dp
         val side=if(full) 4.dp else if(small) 14.dp else 19.dp
@@ -51,8 +58,8 @@ import kotlin.math.*
             if(full) {
                 Row(Modifier.fillMaxWidth().height(50.dp),verticalAlignment=Alignment.CenterVertically) {
                     Caption(if(show) "LYRICS" else "NOW PLAYING",Lime,Modifier.weight(1f))
-                    if(importer!=null) Disc("download","Import timed lyrics",click=importer)
-                    Disc(if(show) "music" else "lyrics",if(show) "Show artwork" else "Show lyrics",active=show,click=toggle)
+                    if(importer!=null && (show || Music.canRate)) Disc("download","Import timed lyrics",click=importer)
+                    if(Music.canRate) Disc(if(show) "music" else "lyrics",if(show) "Show artwork" else "Show lyrics",active=show,click=toggle)
                 }
                 Spacer(Modifier.height(12.dp))
                 AnimatedContent(targetState=show,transitionSpec={
@@ -72,7 +79,9 @@ import kotlin.math.*
                     } else LyricsPane(time,lyricHeight,true,importer)
                 }
             }
-            Row(Modifier.fillMaxWidth().heightIn(min=if(full) 68.dp else 54.dp),
+            Row(Modifier.fillMaxWidth().heightIn(min=if(full) 68.dp else 54.dp)
+                .then(if(open!=null) Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClickLabel="Open player",onClick=open)
+                    else Modifier),
                 verticalAlignment=Alignment.CenterVertically) {
                 if(!full || show) {
                     Cover(item,if(full) 48.dp else if(small) 40.dp else 50.dp)
@@ -82,9 +91,7 @@ import kotlin.math.*
                     Label(n.title,if(full && !show) 24 else if(small) 16 else 18,bold=true)
                     Label(n.artist.ifBlank { n.album.ifBlank { item?.source.orEmpty() } },if(full) 15 else 13,Ink.copy(.71f))
                 }
-                if(show && !full) {
-                    Disc("music","Show player",click=toggle)
-                } else PulseBars(n.playing,Modifier.size(30.dp,26.dp))
+                PulseBars(n.playing,Modifier.size(30.dp,26.dp))
             }
             if(!full) AnimatedVisibility(visible=show,
                 enter=expandVertically(tween(290),expandFrom=Alignment.Top)+fadeIn(tween(200,70)),
@@ -98,7 +105,8 @@ import kotlin.math.*
                 if(full && Music.canRate || !lyricsEnabled && Music.canRate) {
                     Disc("heart","Favourite",button,active=Music.loved) { Music.heart() }
                 } else if(lyricsEnabled) {
-                    Disc(if(show) "music" else "lyrics",if(show) "Player" else "Lyrics",button,active=show,click=toggle)
+                    val name=if(full) (if(show) "Show artwork" else "Show lyrics") else (if(show) "Player" else "Lyrics")
+                    Disc(if(show) "music" else "lyrics",name,button,active=show,click=toggle)
                 } else Spacer(Modifier.size(button))
                 Disc("prev","Previous",button,enabled=Music.canPrev) { Music.prev() }
                 Disc(if(n.playing) "pause" else "play",if(n.playing) "Pause" else "Play",

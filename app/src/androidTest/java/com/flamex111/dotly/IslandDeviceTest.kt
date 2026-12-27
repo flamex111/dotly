@@ -25,6 +25,7 @@ class IslandDeviceTest {
     private val problems = mutableListOf<String>()
     private fun main(block: ()->Unit) = inst.runOnMainSync { block() }
     private fun capture(name: String) {
+        android.util.Log.i("IslandCheck",name)
         Thread.sleep(900)
         check(phone.takeScreenshot(File(dir,"$name.png")))
     }
@@ -37,9 +38,11 @@ class IslandDeviceTest {
     }
     private fun part(name:String, block: ()->Unit) {
         try {
+            android.util.Log.i("IslandCheck", "Run $name")
             block()
             File(dir,"checks.txt").appendText("PASS  $name\n")
         } catch(t:Throwable) {
+            android.util.Log.e("IslandCheck","Failed $name",t)
             problems.add(name+": "+t.message)
             File(dir,"checks.txt").appendText("FAIL  $name  ${t.stackTraceToString()}\n")
             capture("failed-$name")
@@ -248,21 +251,6 @@ class IslandDeviceTest {
             part("sizes") {
                 tap("Live")
             }
-            part("display") {
-                try {
-                    for((name,bounds) in listOf("small" to "840x1575","large" to "1512x2520","landscape" to "2048x1080")) {
-                        phone.executeShellCommand("wm size $bounds")
-                        Thread.sleep(1000)
-                        capture("live-$name")
-                        tap("Player")
-                        capture("player-$name")
-                        tap("Live")
-                    }
-                } finally {
-                    phone.executeShellCommand("wm size reset")
-                    Thread.sleep(1000)
-                }
-            }
             main { publish(); loadLines() }
             part("multi") {
                 tap("Live")
@@ -318,6 +306,24 @@ class IslandDeviceTest {
             }
             main { Prefs.setStr("anchor","Auto"); Prefs.setBool("floating",true); IslandBus.notifyChanged() }
             capture("fit-below")
+            main { Prefs.setBool("floating",false); IslandBus.notifyChanged() }
+            it.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            Thread.sleep(1200)
+            part("display") {
+                try {
+                    for((name,bounds) in listOf("small" to "840x1575","large" to "1376x2200","landscape" to "1680x820")) {
+                        phone.executeShellCommand("wm size $bounds")
+                        Thread.sleep(1000)
+                        capture("live-$name")
+                        tap("Player")
+                        capture("player-$name")
+                        tap("Live")
+                    }
+                } finally {
+                    phone.executeShellCommand("wm size reset")
+                    Thread.sleep(1000)
+                }
+            }
             main { session.release() }
         }
         check(problems.isEmpty()) { problems.joinToString() }

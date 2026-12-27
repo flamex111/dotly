@@ -8,16 +8,26 @@ adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
 adb shell appops set "$package" SYSTEM_ALERT_WINDOW allow
 adb shell cmd notification allow_listener "$package/.DotlyNotificationListener"
 adb shell input keyevent 82
+adb shell settings put global animator_duration_scale 1.0
 adb logcat -c
-# Record only the disposable CI emulator populated by IslandDeviceTest.
-adb shell 'echo $$ >/data/local/tmp/dotly-recorder; exec screenrecord --size 576x1280 --bit-rate 2200000 --time-limit 145 /sdcard/demo.mp4' &
-recorder=$!
-adb shell am instrument -w "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee device-results/result.txt
-if kill -0 "$recorder" 2>/dev/null; then
-  adb shell 'kill -2 "$(cat /data/local/tmp/dotly-recorder)"' || true
-fi
-wait "$recorder" || true
-adb pull /sdcard/demo.mp4 device-results/ || true
-adb pull "/sdcard/Android/data/$package/files/screens" device-results/ || true
-adb logcat -d -s AndroidRuntime > device-results/errors.txt
+# Collect frames as they are captured, even if the emulator exits early.
+evidence() {
+  adb pull -a "/sdcard/Android/data/$package/files/screens" device-results/ >/dev/null 2>&1 || true
+}
+adb logcat -s AndroidRuntime IslandCheck > device-results/errors.txt &
+logs=$!
+adb shell am instrument -w "$package.test/androidx.test.runner.AndroidJUnitRunner" >device-results/result.txt 2>&1 &
+testpid=$!
+while kill -0 "$testpid" 2>/dev/null; do
+  sleep 12
+  evidence
+done
+wait "$testpid" || true
+kill "$logs" 2>/dev/null || true
+cat device-results/result.txt
+cat device-results/errors.txt
 grep -q 'OK (' device-results/result.txt
+# Keep the exact installed binary with its checks. Separate debug jobs may
+# generate different Android debug signing keys.
+cp app/build/outputs/apk/debug/app-debug.apk device-results/Dotly-0.7.0.apk
+sha256sum device-results/Dotly-0.7.0.apk

@@ -6,9 +6,9 @@ Use the root `app` project on `dotly-touch-icon`. The Claude subproject is a dif
 
 Run `sh checks/run.sh` with JDK 17+ for the geometry, expiry and priority checks. This covers 320–840 dp screen widths and independent density values, left, centre and right lenses, wide notches, and floating placement. These are coordinate calculations.
 
-The **Dotly device checks** workflow builds both the app and instrumentation APK, runs on a fresh Android 14 emulator, and uploads its UI screenshots, results, and any available screen recording to **island-screens**. The test package publishes an Android media session with generated covers and timed text fixtures. It never plays audio or contacts lyric providers. The fixtures are absent from the app APK.
+The **Dotly device checks** workflow builds both the app and instrumentation APK, runs on a fresh Android 14 emulator, and uploads its UI screenshots, results and the exact tested APK on success to **island-screens**. The test package publishes an Android media session with generated covers and timed text fixtures. It never plays audio or contacts lyric providers. The fixtures are absent from the app APK.
 
-Use `checks/device.sh` only with a dedicated disposable emulator. It installs both debug APKs, grants notification and overlay access on the emulator, changes the virtual screen size, and records its screen. It is unsuitable for a personal phone.
+Use `checks/device.sh` only with a dedicated disposable emulator. It installs both debug APKs, grants notification and overlay access on the emulator, changes the virtual screen size, and takes screenshots. It is unsuitable for a personal phone.
 
 ## On a physical phone
 

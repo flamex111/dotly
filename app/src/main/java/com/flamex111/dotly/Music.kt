@@ -28,6 +28,8 @@ object Music {
     var queue by mutableStateOf<List<MediaSession.QueueItem>>(emptyList())
         private set
     var activeId by mutableLongStateOf(-1L)
+    var launch by mutableStateOf<android.app.PendingIntent?>(null)
+        private set
     var canQueue by mutableStateOf(false)
     var canSeek by mutableStateOf(false)
     var canPrev by mutableStateOf(false)
@@ -51,6 +53,7 @@ object Music {
     fun stop() {
         controller?.let { runCatching { it.unregisterCallback(callback) } }
         controller = null
+        launch = null
         loading?.cancel()
         lyricsLoading = false
         now = null
@@ -95,6 +98,7 @@ object Music {
         val duration = md.getLong(MediaMetadata.METADATA_KEY_DURATION)
         val art = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: md.description.iconBitmap
+        launch = ctl.sessionActivity
         val state = ctl.playbackState
         val actions = state?.actions ?: 0L
         canPrev = actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L

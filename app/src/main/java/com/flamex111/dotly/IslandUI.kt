@@ -81,7 +81,7 @@ import androidx.compose.ui.unit.*
 }
 
 @Composable fun Expanded(item: ActivityItem,lyrics: Boolean,toggle: ()->Unit,close: ()->Unit,
-                         modifier: Modifier=Modifier,select: ((String)->Unit)?=null) {
+                         modifier: Modifier=Modifier,openPlayer: (()->Unit)?=null) {
     Box(modifier.fillMaxWidth().background(Color(0xFF0D0F11))) {
         Atmosphere(item.art,Modifier.matchParentSize(),intense=true)
         Column(Modifier.fillMaxWidth()) {
@@ -95,10 +95,10 @@ import androidx.compose.ui.unit.*
                 Box(Modifier.size(34.dp,3.dp).background(Ink.copy(.36f),CircleShape))
             }
             key(item.id) {
-                if(item.kind=="music") MusicBody(lyrics,toggle)
+                if(item.kind=="music") MusicBody(lyrics,toggle,openPlayer=openPlayer)
                 else Detail(item)
             }
-            if(select==null && IslandBus.items.size>1) ActivityRail(item) { IslandBus.focus(it) }
+            if(openPlayer==null && IslandBus.items.size>1) ActivityRail(item) { IslandBus.focus(it) }
             Spacer(Modifier.height(7.dp))
         }
     }
