@@ -311,7 +311,7 @@ class IslandDeviceTest {
             Thread.sleep(1200)
             part("display") {
                 try {
-                    for((name,bounds) in listOf("small" to "840x1575","large" to "1376x2200","landscape" to "1680x820")) {
+                    for((name,bounds) in listOf("small" to "672x1260","large" to "1176x1900","landscape" to "1470x756")) {
                         phone.executeShellCommand("wm size $bounds")
                         Thread.sleep(1000)
                         capture("live-$name")

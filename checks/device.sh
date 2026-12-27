@@ -7,6 +7,8 @@ adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.
 adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
 adb shell appops set "$package" SYSTEM_ALERT_WINDOW allow
 adb shell cmd notification allow_listener "$package/.DotlyNotificationListener"
+adb shell wm size 864x1920
+adb shell wm density 336
 adb shell input keyevent 82
 adb shell settings put global animator_duration_scale 1.0
 adb logcat -c

@@ -144,14 +144,17 @@ import kotlin.math.*
             val bar: @Composable ()->Unit = {
                 Canvas(Modifier.fillMaxWidth().height(if(drag!=null) 6.dp else 3.dp)) {
                     drawRoundRect(Ink.copy(.22f),cornerRadius=CornerRadius(size.height/2))
-                    drawRoundRect(Lime,size=Size(size.width*progress,size.height),cornerRadius=CornerRadius(size.height/2))
+                    val x=size.width*progress
+                    drawRoundRect(Lime,size=Size(x,size.height),cornerRadius=CornerRadius(size.height/2))
+                    if(Music.canSeek && duration>1)
+                        drawCircle(Lime,(if(drag==null) 4.dp else 6.dp).toPx(),Offset(x,center.y))
                 }
             }
             if(Music.canSeek && duration>1) CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
                 Slider(value=fraction,onValueChange={drag=it},onValueChangeFinished={
                     drag?.let { Music.seekTo((it*duration).toLong()) }; drag=null
                 },modifier=Modifier.height(38.dp).semantics { contentDescription="Song position" },
-                    thumb={ Box(Modifier.size(if(drag!=null) 13.dp else 8.dp).background(Lime,CircleShape)) },
+                    thumb={ Box(Modifier.size(10.dp)) },
                     track={bar()})
             } else bar()
         }
@@ -253,19 +256,17 @@ import kotlin.math.*
         if(abs(state.firstVisibleItemIndex-target)>6) state.scrollToItem(target)
         else state.animateScrollToItem(target)
     }
-    LazyColumn(Modifier.fillMaxSize().graphicsLayer { compositingStrategy=CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
-            drawRect(Brush.verticalGradient(0f to Color.Transparent,.16f to Ink,.8f to Ink,1f to Color.Transparent),
-                blendMode=BlendMode.DstIn)
-        },state=state,verticalArrangement=Arrangement.spacedBy(gap),
+    LazyColumn(Modifier.fillMaxSize(),state=state,verticalArrangement=Arrangement.spacedBy(gap),
         contentPadding=PaddingValues(top=anchor,bottom=height*.7f)) {
         itemsIndexed(lines) { i,line ->
             val active=i==index
             val focus by animateFloatAsState(if(active) 1f else 0f,tween(340),label="line emphasis")
             val label=if(active && line.wordSynced) sung(line,time.value) else AnnotatedString(line.text)
             Column(Modifier.fillMaxWidth().graphicsLayer {
-                alpha=.49f+.51f*focus
+                // Fade per line without allocating another full-screen compositing layer.
+                val distance=abs(i-maxOf(0,index))
+                val resting=when(distance) { 0,1 -> .54f; 2 -> .39f; else -> .24f }
+                alpha=resting+(1f-resting)*focus
                 scaleX=.88f+.12f*focus; scaleY=scaleX
                 transformOrigin=TransformOrigin(0f,.5f)
             }.then(if(Music.canSeek) Modifier.clickable { Music.seekTo(line.timeMs) } else Modifier)) {
