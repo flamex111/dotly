@@ -460,7 +460,23 @@ fun location(d: DeviceInfo): String {
             }
         }
     }
+    val apps=(IslandBus.sources.keys + Prefs.blockedApps()).sorted()
+    if (apps.isNotEmpty()) Sheet("Notification sources") {
+        var opened by remember { mutableStateOf(false) }
+        LineItem(Icons.Rounded.FilterList,"Choose apps","Recent sources and muted apps",null) { opened=!opened }
+        if(opened) apps.forEach { pkg ->
+            Option(Icons.Rounded.Apps,IslandBus.sources[pkg] ?: pkg,Prefs.bool("app_$pkg")) { enabled ->
+                Prefs.setBool("app_$pkg",enabled)
+                if (!enabled) IslandBus.mute(pkg) else DotlyNotificationListener.sync(c)
+                Music.poll(c)
+                IslandBus.notifyChanged()
+            }
+        }
+    }
     Sheet("Privacy & system") {
+        Option(Icons.Rounded.ViewAgenda,"Expand incoming alerts",Prefs.bool("banner")) {
+            Prefs.setBool("banner",it); IslandBus.notifyChanged()
+        }
         Option(Icons.Rounded.VisibilityOff,"Hide message content",Prefs.bool("private",false)) {
             Prefs.setBool("private",it); IslandBus.clear("notification"); IslandBus.notifyChanged()
         }

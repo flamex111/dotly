@@ -23,7 +23,14 @@ object IslandBus {
     var foreground by mutableStateOf(false)
     var showUntil by mutableLongStateOf(0)
     var locked by mutableStateOf(false)
-    var lastUpdate by mutableLongStateOf(0)
+    val sources = mutableStateMapOf<String,String>()
+    fun noteApp(pkg: String, label: String) {
+        if (sources.size < 60 && !sources.containsKey(pkg)) sources[pkg] = label
+    }
+    fun mute(pkg: String) {
+        slots.entries.removeAll { it.value.item.pkg == pkg }
+        refresh()
+    }
     var layoutChanged: (() -> Unit)? = null
 
     fun notifyChanged() { version++; layoutChanged?.invoke() }

@@ -18,7 +18,7 @@ import androidx.savedstate.*
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-data class Anchor(val shape: IslandPolicy.Frame, val below: Boolean, val bar: Int, val density: Float)
+data class Anchor(val shape: IslandPolicy.Frame, val below: Boolean, val bar: Int, val density: Float, val satellite: Int=0, val banner: Boolean=false)
 
 fun islandAnchor(d: DeviceInfo): Anchor {
     val dp = d.density
@@ -242,28 +242,42 @@ class IslandService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         val hide = IslandBus.locked || !Prefs.enabled || inApp ||
             (item == null && !IslandBus.calibrating && !Prefs.bool("idle",false))
         if (hide) {
+            if (IslandBus.expanded) IslandBus.collapse()
             animation?.cancel()
             target=null
             host.visibility=View.GONE
             return
         }
-        val spec = islandAnchor(d)
+        var spec = islandAnchor(d)
         val f = spec.shape
         val expanded = IslandBus.expanded
-        val wide = (d.widthPx-dp(24)).coerceIn(dp(100),dp(420))
-        val w = if (expanded) wide else f.width
-        val x = if (!expanded) f.x else (f.x+f.width/2-w/2).coerceIn(dp(12),maxOf(dp(12),d.widthPx-w-dp(12)))
+        val banner = !expanded && !IslandBus.calibrating && item?.kind=="notification" &&
+            Prefs.bool("banner") && !Prefs.bool("private",false)
+        val wide = (d.widthPx-dp(24)).coerceIn(dp(100),dp(if (banner) 334 else 420))
+        // Never move the primary pill to make space for a second activity.
+        val extra=f.height+dp(4)
+        val direction=if (expanded || banner || IslandBus.items.size<2) 0 else when {
+            f.x+f.width+extra<=d.widthPx-dp(6) && f.x+f.width/2 < d.widthPx*.45 -> 1
+            f.x-extra>=dp(6) -> -1
+            f.x+f.width+extra<=d.widthPx-dp(6) -> 1
+            else -> 0
+        }
+        spec=spec.copy(satellite=direction,banner=banner)
+        val w = if (expanded || banner) wide else f.width+if (direction==0) 0 else extra
+        val x = if (!expanded && !banner) (if (direction<0) f.x-extra else f.x) else (f.x+f.width/2-w/2).coerceIn(dp(12),maxOf(dp(12),d.widthPx-w-dp(12)))
         val y = f.y
         val contentHeight = when {
+            banner -> 58
+            item?.kind=="sports" -> 218
             item?.kind=="music" -> 160 + (if (IslandBus.lyricsOpen) 168 else if (Music.queue.isNotEmpty()) 62 else 0)
             item == null -> 90
             else -> 114 + (if (item.actions.isNotEmpty()) 54 else 0) +
                 (if (item.detail.isNotBlank() || item.subtitle.length>80) 86 else 0) +
                 (if (item.progress!=null) 16 else 0)
-        } + (if (IslandBus.items.size>1) 42 else 0)
-        val height = if (expanded) minOf(dp(contentHeight+8)+maxOf(0,spec.bar-y),maxOf(dp(130),d.heightPx-y-dp(48)))
+        } + (if (!banner && IslandBus.items.size>1) 42 else 0)
+        val height = if (expanded || banner) minOf(dp(contentHeight+8)+maxOf(0,spec.bar-y),maxOf(dp(130),d.heightPx-y-dp(48)))
             else maxOf(f.height,dp(48),spec.bar+dp(16)-y)
-        val dest = listOf(x,y,w,height,if (expanded) 1 else 0,f.height,f.gapStart,f.gapEnd,spec.bar)
+        val dest = listOf(x,y,w,height,if (expanded) 1 else if(banner) 2 else 0,f.height,f.gapStart,f.gapEnd,spec.bar,direction,if(spec.below) 1 else 0)
         if (target==dest) return
         val morph = target!=null && (target?.get(4)!=dest[4] || (expanded && target?.get(3)!=height))
         target=dest

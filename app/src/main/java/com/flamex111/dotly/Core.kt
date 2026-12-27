@@ -10,7 +10,6 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import kotlin.math.abs
 
-enum class IslandMode { HIDDEN, COMPACT, EXPANDED, ALERT }
 enum class CutoutKind { LEFT_PUNCH, CENTER_PUNCH, RIGHT_PUNCH, NOTCH, NONE }
 
 data class ActivityItem(
@@ -24,13 +23,24 @@ data class ActivityItem(
 
 object Prefs {
     private var sp: SharedPreferences? = null
-    fun init(c: Context) { if (sp == null) sp = c.applicationContext.getSharedPreferences("dotly", Context.MODE_PRIVATE) }
-    fun bool(k: String, d: Boolean = true) = sp?.getBoolean(k, d) ?: d
+    // Snapshot reads keep individual Compose slots current even when the parent is skipped.
+    private val revision = androidx.compose.runtime.mutableIntStateOf(0)
+    private val changes = SharedPreferences.OnSharedPreferenceChangeListener { _,_ -> revision.intValue++ }
+    private fun read(): SharedPreferences? {
+        revision.intValue
+        return sp
+    }
+    fun init(c: Context) { if (sp == null) sp = c.applicationContext.getSharedPreferences("dotly", Context.MODE_PRIVATE).also { it.registerOnSharedPreferenceChangeListener(changes) } }
+    fun bool(k: String, d: Boolean = true) = read()?.getBoolean(k, d) ?: d
     fun setBool(k: String, v: Boolean) { sp?.edit()?.putBoolean(k, v)?.apply() }
-    fun int(k: String, d: Int) = sp?.getInt(k, d) ?: d
+    fun int(k: String, d: Int) = read()?.getInt(k, d) ?: d
     fun setInt(k: String, v: Int) { sp?.edit()?.putInt(k, v)?.apply() }
-    fun str(k: String, d: String) = sp?.getString(k, d) ?: d
+    fun str(k: String, d: String) = read()?.getString(k, d) ?: d
     fun setStr(k: String, v: String) { sp?.edit()?.putString(k, v)?.apply() }
+    fun blockedApps(): Set<String> {
+        return read()?.all.orEmpty().filter { it.key.startsWith("app_") && it.value==false }
+            .keys.map { it.removePrefix("app_") }.toSet()
+    }
     val enabled get() = bool("enabled", true)
     val onboarded get() = bool("onboarded", false)
     val offsetX get() = int("cameraX", 0); val offsetY get() = int("cameraY", 0)
@@ -157,15 +167,33 @@ object Clocks {
     fun fmtH(ms: Long): String { val s = ms / 1000; return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60) else fmt(ms) }
 }
 
+/** Prefer saturated album colours, retaining neutral artwork without a forced tint. */
 fun dominantColor(bmp: Bitmap?): Int {
-    if (bmp == null) return 0xFF1C1C1E.toInt()
-    return try {
-        val small = Bitmap.createScaledBitmap(bmp, 8, 8, true)
-        var r = 0L; var g = 0L; var b = 0L; var n = 0
-        for (x in 0 until 8) for (y in 0 until 8) {
-            val p = small.getPixel(x, y); r += android.graphics.Color.red(p); g += android.graphics.Color.green(p); b += android.graphics.Color.blue(p); n++
+    val fallback=0xFF34343A.toInt()
+    if (bmp==null || bmp.isRecycled) return fallback
+    return runCatching {
+        val sample=Bitmap.createScaledBitmap(bmp,12,12,true)
+        val cpu=if (sample.config==Bitmap.Config.HARDWARE) sample.copy(Bitmap.Config.ARGB_8888,false) else sample
+        val weights=FloatArray(13)
+        val rgb=Array(13) { FloatArray(3) }
+        val hsv=FloatArray(3)
+        for (x in 0 until 12) for (y in 0 until 12) {
+            val p=cpu.getPixel(x,y)
+            if (android.graphics.Color.alpha(p)<128) continue
+            android.graphics.Color.colorToHSV(p,hsv)
+            if (hsv[2]<.12f || (hsv[2]>.94f && hsv[1]<.1f)) continue
+            val group=if (hsv[1]<.14f) 12 else (hsv[0]/30).toInt().coerceIn(0,11)
+            val w=.09f+hsv[1]*hsv[2]
+            weights[group]+=w
+            rgb[group][0]+=w*android.graphics.Color.red(p)
+            rgb[group][1]+=w*android.graphics.Color.green(p)
+            rgb[group][2]+=w*android.graphics.Color.blue(p)
         }
-        android.graphics.Color.rgb((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
-    } catch (e: Exception) { 0xFF1C1C1E.toInt() }
+        val best=weights.indices.maxBy { weights[it] }
+        val count=weights[best]
+        if(count==0f) fallback else {
+            val channels=rgb[best].map { (it/count).toInt().coerceIn(0,255) }
+            android.graphics.Color.rgb(channels[0],channels[1],channels[2])
+        }
+    }.getOrDefault(fallback)
 }
-fun colorDistance(a: Int, b: Int) = abs(android.graphics.Color.red(a) - android.graphics.Color.red(b))

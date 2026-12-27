@@ -120,7 +120,32 @@ fun hue(a: ActivityItem?): Color = when(a?.kind) {
                 IslandBus.focus("ready")
             }
         }) {
-            Compact(item,anchor)
+            val second=IslandBus.items.getOrNull(1)
+            if (anchor.banner && item!=null) {
+                val top=((anchor.bar-anchor.shape.y).coerceAtLeast(0)/anchor.density).dp
+                Row(Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)).background(Color.Black)
+                    .padding(top=top).padding(horizontal=17.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Cover(item,34.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(item.title,maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=15.sp,fontWeight=FontWeight.Bold)
+                        Text(item.subtitle.ifEmpty { item.source },maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=13.sp,color=Mist)
+                    }
+                    Icon(Icons.Rounded.ExpandMore,"More",tint=Mist)
+                }
+            } else if (second==null || anchor.satellite==0) Compact(item,anchor)
+            else CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                val left=anchor.satellite<0
+                val side=(anchor.shape.height/anchor.density).dp
+                Box(Modifier.align(if (left) Alignment.TopEnd else Alignment.TopStart)
+                    .width((anchor.shape.width/anchor.density).dp)) { Compact(item,anchor) }
+                Box(Modifier.align(if (left) Alignment.TopStart else Alignment.TopEnd)
+                    .fillMaxHeight().width(side).clickable(onClickLabel=second.title) { IslandBus.focus(second.id) }) {
+                    Box(Modifier.size(side).clip(CircleShape).background(Color.Black),contentAlignment=Alignment.Center) {
+                        Cover(second,minOf(19.dp,side-6.dp))
+                    }
+                }
+            }
         }
     } else {
         val inset = if (anchor.below) 0.dp else ((anchor.bar-anchor.shape.y).coerceAtLeast(0)/anchor.density).dp
@@ -197,7 +222,7 @@ fun hue(a: ActivityItem?): Color = when(a?.kind) {
                 Box(Modifier.align(Alignment.CenterStart).width((f.gapStart/density).dp),contentAlignment=Alignment.Center) { left() }
                 Box(Modifier.align(Alignment.CenterEnd).width(((f.width-f.gapEnd)/density).dp),contentAlignment=Alignment.Center) { right() }
             }
-            if (secondary!=null) Box(Modifier.align(Alignment.BottomEnd).padding(5.dp,3.dp)
+            if (secondary!=null && anchor.satellite==0) Box(Modifier.align(Alignment.BottomEnd).padding(5.dp,3.dp)
                 .size(5.dp).clip(CircleShape).background(hue(secondary)))
         }
     }
@@ -216,8 +241,12 @@ fun hue(a: ActivityItem?): Color = when(a?.kind) {
             }
             if (a.value.isNotEmpty()) Text(a.value,color=tint,fontSize=20.sp,fontWeight=FontWeight.Bold)
         }
-        if (a.subtitle.isNotBlank()) Text(a.subtitle,fontSize=14.sp,lineHeight=18.sp,color=Color.White.copy(.85f))
-        if (a.detail.isNotBlank()) Text(a.detail,fontSize=13.sp,lineHeight=18.sp,color=Mist)
+        if (a.kind=="sports") {
+            ScoreDetails(a,tint)
+        } else {
+            if (a.subtitle.isNotBlank()) Text(a.subtitle,fontSize=14.sp,lineHeight=18.sp,color=Color.White.copy(.85f))
+            if (a.detail.isNotBlank()) Text(a.detail,fontSize=13.sp,lineHeight=18.sp,color=Mist)
+        }
         a.progress?.let { LinearProgressIndicator(progress={it},modifier=Modifier.fillMaxWidth(),color=tint,trackColor=Panel) }
         if (a.actions.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement=Arrangement.spacedBy(7.dp)) {
@@ -245,7 +274,7 @@ fun hue(a: ActivityItem?): Color = when(a?.kind) {
     val ctx=LocalContext.current
     val shade=remember(n.art) { Color(dominantColor(n.art)) }
     val tint by animateColorAsState(lerp(shade,Color.Black,.42f),tween(420),label="album")
-    val bright=lerp(shade,Ice,.76f)
+    val bright=if (shade.red>shade.blue+.08f) lerp(shade,Color(0xFFFFD4AF),.72f) else lerp(shade,Ice,.76f)
     val pos by produceState(Music.position(),n.title,n.playing,n.positionMs) {
         do { value=Music.position(); delay(if(linesOpen) 80 else 350) } while (n.playing)
     }
@@ -371,4 +400,27 @@ fun hue(a: ActivityItem?): Color = when(a?.kind) {
             }
         }
     }
+}
+
+@Composable private fun ScoreDetails(a: ActivityItem,tint: Color) {
+    val lines=remember(a.subtitle,a.detail) {
+        (a.detail.ifBlank { a.subtitle }).lines().filter { it.isNotBlank() }
+    }
+    if(lines.size<=1) {
+        Text(a.subtitle.ifBlank { a.detail },fontSize=15.sp)
+        if(a.detail.isNotBlank() && a.subtitle.isNotBlank()) Text(a.detail,color=Mist,fontSize=13.sp)
+        return
+    }
+    var detail by remember(a.id) { mutableStateOf(false) }
+    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        listOf("Match","Scorecard").forEachIndexed { i,name ->
+            val selected=detail==(i==1)
+            Text(name,color=if(selected) Color.Black else Color.White,fontSize=12.sp,fontWeight=FontWeight.Bold,
+                modifier=Modifier.clip(CircleShape).background(if(selected) tint else Color.White.copy(.1f))
+                    .clickable { detail=i==1 }.padding(13.dp,6.dp))
+        }
+    }
+    if (detail) lines.forEach { line ->
+        Text(line,fontSize=13.sp,fontFamily=FontFamily.Monospace)
+    } else Text(a.subtitle.ifBlank { lines.first() },fontSize=14.sp)
 }

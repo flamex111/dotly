@@ -2,7 +2,6 @@ package com.flamex111.dotly
 
 import android.app.*
 import android.content.*
-import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.graphics.drawable.toBitmap
@@ -31,7 +30,7 @@ class DotlyNotificationListener : NotificationListenerService() {
         restore()
     }
     private fun restore() {
-        if (!Prefs.enabled) return
+        if (!Prefs.enabled || !IslandBus.running) return
         runCatching { activeNotifications }.getOrNull()?.forEach { accept(it, true) }
         Music.poll(this)
     }
@@ -39,7 +38,8 @@ class DotlyNotificationListener : NotificationListenerService() {
         bound = null
         IslandBus.connected = false
         IslandBus.dropNotifications()
-        if (Prefs.enabled) sync(this)
+        Music.stop()
+        if (Prefs.enabled && IslandBus.running) sync(this)
     }
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         IslandBus.remove("n:" + sbn.key)
@@ -49,7 +49,7 @@ class DotlyNotificationListener : NotificationListenerService() {
     }
     private fun accept(sbn: StatusBarNotification, restoring: Boolean) {
         val pkg = sbn.packageName
-        if (!Prefs.enabled || (pkg == packageName && sbn.id != TEST) || !Prefs.bool("app_$pkg")) return
+        if (!IslandBus.running || !Prefs.enabled || (pkg == packageName && sbn.id != TEST) || !Prefs.bool("app_$pkg")) return
         val n = sbn.notification
         val id = "n:" + sbn.key
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
@@ -67,7 +67,7 @@ class DotlyNotificationListener : NotificationListenerService() {
         val lower = pkg.lowercase()
         val max = e.getInt(Notification.EXTRA_PROGRESS_MAX)
         val fraction = if (max > 0) (e.getInt(Notification.EXTRA_PROGRESS).toFloat()/max).coerceIn(0f,1f) else null
-        val score = Regex("""\b\d{1,3}[/\-]\d{1,2}\b""").find("$title $body")?.value
+        val score = Regex("""\b\d{1,3}[/\-]\d{1,2}\b""").find("$title $body $more")?.value
         val kind = when {
             n.category == Notification.CATEGORY_CALL -> "call"
             n.category == Notification.CATEGORY_ALARM -> "alarm"
@@ -75,7 +75,8 @@ class DotlyNotificationListener : NotificationListenerService() {
             sbn.isOngoing && ("clock" in lower || n.category == "stopwatch") -> "timer"
             fraction != null || e.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE) -> "download"
             n.category == "sports" || (score != null &&
-                listOf("cricket","cricbuzz","espn","sports","score").any { it in lower }) -> "sports"
+                (listOf("cricket","cricbuzz","espn","sports","score","cricinfo","cricheroes").any { it in lower } ||
+                 Regex("""(?i)\b(overs?|cricket|innings|wickets?|target|vs)\b""").containsMatchIn("$title $body"))) -> "sports"
             listOf("swiggy","zomato","uber","rapido","doordash","ola.cabs").any { it in lower } -> "trip"
             pkg == "android" || pkg == "com.android.systemui" || n.category == Notification.CATEGORY_SERVICE ||
                 (sbn.isOngoing && ("record" in lower || title.contains("recording",true))) -> "system"
@@ -124,7 +125,7 @@ class DotlyNotificationListener : NotificationListenerService() {
         val last = IslandBus.items.firstOrNull { it.id == id }
         val fresh = !restoring && (last == null || (kind == "notification" &&
             (a.title != last.title || a.subtitle != last.subtitle)))
-        if (!restoring) IslandBus.lastUpdate = SystemClock.elapsedRealtime()
+        if (pkg!=packageName) IslandBus.noteApp(pkg,label)
         IslandBus.show(a,alert=fresh && kind!="system",ttl=when (kind) {
             "notification" -> 4800L
             "system" -> 3000L
