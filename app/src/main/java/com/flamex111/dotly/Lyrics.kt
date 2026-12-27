@@ -42,13 +42,13 @@ data class LyricLine(val timeMs: Long, val text: String, val words: List<LyricWo
 data class LyricsResult(val lines: List<LyricLine>, val provider: String, val synced: Boolean, val plain: String? = null)
 
 object Lyrics {
-    private const val UA = "Dotly/0.2 (https://github.com/flamex111/dotly; krishnaxvijay@gmail.com)"
+    private const val UA = "Dotly/0.7 (https://github.com/flamex111/dotly; krishnaxvijay@gmail.com)"
     private val cache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, LyricsResult?>>()
     private val ISRC = Regex("[A-Z]{2}[A-Z0-9]{3}\\d{7}")
     private val VERSION_WORDS = setOf("live", "remix", "acoustic", "instrumental", "karaoke", "sped", "slowed", "reverb", "cover", "demo", "unplugged", "remaster", "remastered")
 
     fun fetch(title: String, artist: String, album: String, durationMs: Long, isrc: String?): LyricsResult? {
-        val key = "$title|$artist|$durationMs".lowercase()
+        val key = "$title|$artist|$durationMs|$isrc".lowercase(Locale.ROOT)
         cache[key]?.let { if (System.currentTimeMillis() - it.first < 12 * 3600_000L) return it.second }
         val result = lrcRed(title, artist, durationMs, isrc) ?: lrclib(title, artist, album, durationMs)
             ?: artist.substringBefore(",").trim().takeIf { it.isNotBlank() && it != artist }?.let { lrclib(title, it, album, durationMs) }
@@ -60,7 +60,7 @@ object Lyrics {
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.setRequestProperty("User-Agent", UA); conn.setRequestProperty("X-Client-ID", UA)
         conn.connectTimeout = 3300; conn.readTimeout = 4000; conn.instanceFollowRedirects = true
-        if (conn.responseCode in 200..299) conn.inputStream.bufferedReader().readText() else null
+        if (conn.responseCode in 200..299) conn.inputStream.bufferedReader().use { it.readText() } else null
     } catch (e: Exception) { null }
 
     private fun lrcRed(title: String, artist: String, durationMs: Long, isrc: String?): LyricsResult? {
@@ -109,13 +109,17 @@ object Lyrics {
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     fun parseLrc(lrc: String): List<LyricLine> {
-        val re = Regex("\\[(\\d+):(\\d+(?:\\.\\d+)?)]\\s?(.*)")
-        return lrc.lines().mapNotNull { line ->
-            val m = re.find(line) ?: return@mapNotNull null
-            val ms = m.groupValues[1].toLong() * 60000 + (m.groupValues[2].toDouble() * 1000).toLong()
-            val text = m.groupValues[3].trim()
-            if (text.isEmpty()) null else LyricLine(ms, text)
-        }.sortedBy { it.timeMs }
+        val stamp = Regex("""\[(\d{1,4}):(\d{1,2}(?:\.\d{1,3})?)]""")
+        val offset = Regex("""(?i)\[offset:\s*([+-]?\d+)\s*]""").find(lrc)
+            ?.groupValues?.get(1)?.toLongOrNull()?.coerceIn(-60000,60000) ?: 0L
+        return lrc.lineSequence().flatMap { line ->
+            val text = stamp.replace(line, "").trim()
+            if (text.isBlank()) emptySequence() else stamp.findAll(line).map { hit ->
+                val ms = hit.groupValues[1].toLong() * 60000 +
+                    Math.round(hit.groupValues[2].toDouble() * 1000)
+                LyricLine((ms - offset).coerceAtLeast(0L),text)
+            }
+        }.sortedBy { it.timeMs }.toList()
     }
 
     // ---- TTML (adapted from Wavr TtmlLyrics) ----
@@ -238,7 +242,7 @@ object Lyrics {
     // ---- matching helpers (Wavr LrcRed rules) ----
     private fun normalized(s: String): String =
         Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
-            .lowercase(Locale.ROOT).replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
+            .lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N} ,&]"), " ").replace(Regex("\\s+"), " ").trim()
     private fun coreOf(title: String): String =
         normalized(title.replace(Regex("\\([^)]*\\)|\\[[^]]*]"), " ").substringBefore(" - "))
             .ifEmpty { normalized(title) }

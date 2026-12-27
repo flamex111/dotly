@@ -72,7 +72,8 @@ class DotlyNotificationListener : NotificationListenerService() {
             n.category == Notification.CATEGORY_CALL -> "call"
             n.category == Notification.CATEGORY_ALARM -> "alarm"
             n.category == Notification.CATEGORY_NAVIGATION || (sbn.isOngoing && ("maps" in lower || "waze" in lower)) -> "navigation"
-            sbn.isOngoing && ("clock" in lower || n.category == "stopwatch") -> "timer"
+            sbn.isOngoing && (n.category == "stopwatch" || ("clock" in lower && title.contains("stopwatch",true))) -> "stopwatch"
+            sbn.isOngoing && "clock" in lower -> "timer"
             fraction != null || e.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE) -> "download"
             n.category == "sports" || (score != null &&
                 (listOf("cricket","cricbuzz","espn","sports","score","cricinfo","cricheroes").any { it in lower } ||
@@ -104,7 +105,7 @@ class DotlyNotificationListener : NotificationListenerService() {
             "call" -> 100
             "alarm" -> 95
             "navigation" -> 85
-            "timer" -> 68
+            "timer","stopwatch" -> 68
             "system" -> 5
             "sports","trip" -> 55
             else -> 48

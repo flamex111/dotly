@@ -30,6 +30,9 @@ object Music {
     var activeId by mutableLongStateOf(-1L)
     var canQueue by mutableStateOf(false)
     var canSeek by mutableStateOf(false)
+    var canPrev by mutableStateOf(false)
+    var canNext by mutableStateOf(false)
+    var canToggle by mutableStateOf(false)
     var canRate by mutableStateOf(false)
     var loved by mutableStateOf(false)
     private var controller: MediaController? = null
@@ -94,6 +97,10 @@ object Music {
             ?: md.description.iconBitmap
         val state = ctl.playbackState
         val actions = state?.actions ?: 0L
+        canPrev = actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L
+        canNext = actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L
+        val toggle = if (state?.state == PlaybackState.STATE_PLAYING) PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY
+        canToggle = actions and (PlaybackState.ACTION_PLAY_PAUSE or toggle) != 0L
         activeId = state?.activeQueueItemId ?: -1
         canQueue = actions and PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM != 0L
         canSeek = actions and PlaybackState.ACTION_SEEK_TO != 0L
@@ -104,7 +111,7 @@ object Music {
         sampledAt = state?.lastPositionUpdateTime?.takeIf { it > 0 } ?: SystemClock.elapsedRealtime()
         val n = NowPlaying(title,artist,album,art,playing,(state?.position ?: 0).coerceAtLeast(0),duration,
             ctl.packageName,md.getString("android.media.metadata.ISRC"))
-        val key = "${n.pkg}|$title|$artist|$duration|${Prefs.feature("lyrics")}"
+        val key = "${n.pkg}|$title|$artist|$duration|${n.isrc}"
         now = n
         if (key != track) {
             track = key
@@ -118,6 +125,14 @@ object Music {
         val n = now ?: return 0L
         val elapsed = if (n.playing) ((SystemClock.elapsedRealtime()-sampledAt)*speed).toLong() else 0L
         return (n.positionMs + elapsed).coerceIn(0,n.durationMs.takeIf { it>0 } ?: Long.MAX_VALUE)
+    }
+    fun onlineLyricsChanged(enabled: Boolean) {
+        if (lyrics?.provider == "Local file") return
+        if (enabled) retry() else {
+            loading?.cancel()
+            lyricsLoading = false
+            lyrics = null
+        }
     }
     fun retry() {
         loading?.cancel()

@@ -49,7 +49,7 @@ object Prefs {
     val heightDp get() = int("cameraHeight", 30)
     val radiusDp get() = int("radiusDp", 28); val animMs get() = int("animMs", 380)
     val transparency get() = int("transparency", 100)
-    val theme get() = str("theme", "AMOLED Black"); val accent get() = int("accent", 0xFFFF3B30.toInt())
+    val theme get() = str("theme", "AMOLED Black"); val accent get() = int("accent", 0xFFB6FF39.toInt())
     fun feature(kind: String) = bool("feat_$kind", true)
 }
 
@@ -148,7 +148,33 @@ object Clocks {
     var timerTotalMs = 5 * 60_000L; private var timerEndsAt = 0L; private var timerLeftMs = timerTotalMs
     var timerRunning = false; private set
     private var swStart = 0L; private var swAccum = 0L; var swRunning = false; private set
-    val laps = mutableListOf<Long>()
+    val laps = androidx.compose.runtime.mutableStateListOf<Long>()
+    val timerActive get() = timerRunning || timerLeftMs != timerTotalMs
+    val swActive get() = swRunning || swAccum > 0
+    fun toggle(timer: Boolean) {
+        if (timer) timerStartPause() else swStartPause()
+        publish()
+    }
+    fun publish() {
+        if (timerActive) {
+            val left = timerLeft()
+            IslandBus.show(ActivityItem("timer","timer",if (timerRunning) "Timer" else "Timer paused",
+                value=fmtH(left + 999),priority=if (timerRunning) 78 else 30,
+                progress=1f-left.toFloat()/timerTotalMs.coerceAtLeast(1),
+                actions=listOf((if (timerRunning) "Pause" else "Resume") to { toggle(true) },
+                    "Reset" to { timerReset(); IslandBus.remove("timer") })),ttl=0)
+        }
+        if (swActive) {
+            val elapsed = swElapsed()
+            IslandBus.show(ActivityItem("stopwatch","stopwatch",if (swRunning) "Stopwatch" else "Stopwatch paused",
+                subtitle=laps.lastOrNull()?.let { "Lap ${laps.size}   " + fmt(it,true) }.orEmpty(),
+                value=fmt(elapsed,true),priority=if (swRunning) 70 else 29,
+                actions=listOf((if (swRunning) "Pause" else "Resume") to { toggle(false) },
+                    (if (swRunning) "Lap" else "Reset") to {
+                        if (swRunning) { swLap(); publish() } else { swReset(); IslandBus.remove("stopwatch") }
+                    })),ttl=0)
+        }
+    }
     fun timerLeft(): Long = if (timerRunning) (timerEndsAt - SystemClock.elapsedRealtime()).coerceAtLeast(0) else timerLeftMs
     fun timerStartPause() {
         if (timerRunning) { timerLeftMs = timerLeft(); timerRunning = false }

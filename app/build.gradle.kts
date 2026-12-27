@@ -1,6 +1,6 @@
 plugins{id("com.android.application");id("org.jetbrains.kotlin.android");id("org.jetbrains.kotlin.plugin.compose")}
 android{namespace="com.flamex111.dotly";compileSdk=35
- defaultConfig{testInstrumentationRunner="androidx.test.runner.AndroidJUnitRunner";applicationId="com.flamex111.dotly";minSdk=29;targetSdk=35;versionCode=6;versionName="0.6.0-live"}
+ defaultConfig{testInstrumentationRunner="androidx.test.runner.AndroidJUnitRunner";applicationId="com.flamex111.dotly";minSdk=29;targetSdk=35;versionCode=7;versionName="0.7.0"}
  buildTypes{release{isMinifyEnabled=false}}
  buildFeatures{compose=true}
  compileOptions{sourceCompatibility=JavaVersion.VERSION_17;targetCompatibility=JavaVersion.VERSION_17}
@@ -11,7 +11,6 @@ dependencies{
  androidTestImplementation("androidx.test.ext:junit:1.2.1")
  androidTestImplementation("androidx.test:runner:1.6.2")
  androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
- implementation("androidx.compose.material:material-icons-extended")
  implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
  implementation("androidx.savedstate:savedstate-ktx:1.2.1")
  implementation("androidx.compose.material3:material3");implementation("androidx.compose.ui:ui")

@@ -38,6 +38,9 @@ fun islandAnchor(d: DeviceInfo): Anchor {
     return Anchor(f,below,maxOf(d.statusBarPx,d.cutoutRect?.bottom ?: 0),dp)
 }
 
+data class Pose(val left: Int, val width: Int, val height: Int, val finalWidth: Int,
+                val maxHeight: Int, val open: Boolean, val progress: Float)
+
 class IslandService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private val registry = LifecycleRegistry(this)
     private val saved = SavedStateRegistryController.create(this)
@@ -49,6 +52,9 @@ class IslandService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private lateinit var host: FrameLayout
     private lateinit var lp: WindowManager.LayoutParams
     private var anchor by mutableStateOf<Anchor?>(null)
+    private var pose by mutableStateOf<Pose?>(null)
+    private var measured: Pair<String,Int>? = null
+    private var surfaceId by mutableStateOf("")
     private var animation: ValueAnimator? = null
     private var target: List<Int>? = null
     private var nextPoll = 0L
@@ -91,7 +97,7 @@ class IslandService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                         AudioManager.RINGER_MODE_VIBRATE -> "Vibrate"
                         else -> "Ring"
                     }
-                    IslandBus.show(ActivityItem("ringer","dnd",mode),true,2700)
+                    IslandBus.show(ActivityItem("ringer","ringer",mode),true,2700)
                 }
                 AudioManager.ACTION_HEADSET_PLUG -> if (!isInitialStickyBroadcast && i.getIntExtra("state",0)==1)
                     IslandBus.show(ActivityItem("audio","headphones","Headphones connected"),true)
@@ -168,7 +174,16 @@ class IslandService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         host.addView(ComposeView(windowCtx).apply {
             setContent {
                 DotlyTheme {
-                    anchor?.let { IslandSurface(it) }
+                    val id=surfaceId
+                    val a=anchor
+                    val frame=pose
+                    if (a!=null && frame!=null) IslandSurface(a,frame) { height ->
+                        if (frame.open && id==surfaceId && height>0 && measured!=(id to height)) {
+                            measured=id to height
+                            h.removeCallbacks(draw)
+                            h.post(draw)
+                        }
+                    }
                 }
             }
         })
@@ -178,6 +193,7 @@ class IslandService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             return
         }
         registry.currentState = Lifecycle.State.RESUMED
+        Features.observeTorch(this,true)
         IslandBus.running = true
         IslandBus.layoutChanged = { h.removeCallbacks(draw); h.post(draw) }
         val filter = IntentFilter().apply {
@@ -224,27 +240,23 @@ class IslandService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         if (Clocks.timerDone()) {
             Clocks.timerReset(); vibrate()
             IslandBus.show(ActivityItem("timer","timer","Time’s up",value="0:00",priority=90), true,6500)
-        } else if (Clocks.timerRunning) IslandBus.show(ActivityItem("timer","timer","Timer",
-            value=Clocks.fmtH(Clocks.timerLeft()),priority=78,
-            progress=1f-Clocks.timerLeft().toFloat()/Clocks.timerTotalMs.coerceAtLeast(1),
-            actions=listOf("Pause" to { Clocks.timerStartPause(); IslandBus.remove("timer") },
-                "Reset" to { Clocks.timerReset(); IslandBus.remove("timer") })),ttl=0)
-        if (Clocks.swRunning) IslandBus.show(ActivityItem("stopwatch","stopwatch","Stopwatch",
-            value=Clocks.fmt(Clocks.swElapsed(),true),priority=70,
-            actions=listOf("Lap" to { Clocks.swLap() },"Pause" to { Clocks.swStartPause(); IslandBus.remove("stopwatch") })),ttl=0)
+        }
+        Clocks.publish()
     }
 
     private fun render() {
         if (!IslandBus.running) return
         val d = IslandBus.device ?: return
         val item = IslandBus.current
-        val inApp = IslandBus.foreground && !IslandBus.calibrating && SystemClock.elapsedRealtime() >= IslandBus.showUntil
+        val inApp = IslandBus.foreground && !IslandBus.calibrating &&
+            !(IslandBus.expanded && IslandBus.showUntil>0L) && SystemClock.elapsedRealtime() >= IslandBus.showUntil
         val hide = IslandBus.locked || !Prefs.enabled || inApp ||
             (item == null && !IslandBus.calibrating && !Prefs.bool("idle",false))
         if (hide) {
             if (IslandBus.expanded) IslandBus.collapse()
             animation?.cancel()
             target=null
+            pose=null
             host.visibility=View.GONE
             return
         }
@@ -266,40 +278,61 @@ class IslandService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         val w = if (expanded || banner) wide else f.width+if (direction==0) 0 else extra
         val x = if (!expanded && !banner) (if (direction<0) f.x-extra else f.x) else (f.x+f.width/2-w/2).coerceIn(dp(12),maxOf(dp(12),d.widthPx-w-dp(12)))
         val y = f.y
-        val contentHeight = when {
-            banner -> 58
-            item?.kind=="sports" -> 218
-            item?.kind=="music" -> 160 + (if (IslandBus.lyricsOpen) 168 else if (Music.queue.isNotEmpty()) 62 else 0)
-            item == null -> 90
-            else -> 114 + (if (item.actions.isNotEmpty()) 54 else 0) +
-                (if (item.detail.isNotBlank() || item.subtitle.length>80) 86 else 0) +
-                (if (item.progress!=null) 16 else 0)
-        } + (if (!banner && IslandBus.items.size>1) 42 else 0)
-        val height = if (expanded || banner) minOf(dp(contentHeight+8)+maxOf(0,spec.bar-y),maxOf(dp(130),d.heightPx-y-dp(48)))
-            else maxOf(f.height,dp(48),spec.bar+dp(16)-y)
-        val dest = listOf(x,y,w,height,if (expanded) 1 else if(banner) 2 else 0,f.height,f.gapStart,f.gapEnd,spec.bar,direction,if(spec.below) 1 else 0)
-        if (target==dest) return
-        val morph = target!=null && (target?.get(4)!=dest[4] || (expanded && target?.get(3)!=height))
+        val inset=if(spec.below) 0 else (spec.bar-y).coerceAtLeast(0)
+        val maxHeight=(d.heightPx-y-dp(48)).coerceAtLeast(dp(110))
+        val id=listOf(item?.id,w,inset,IslandBus.lyricsOpen,IslandBus.items.size>1,Music.queue.isEmpty()).joinToString("/")
+        val estimate=when (item?.kind) {
+            "music" -> 182 + (if(IslandBus.lyricsOpen) 185 else if(Music.queue.isNotEmpty()) 66 else 0)
+            else -> 135 + (if(item?.actions?.isNotEmpty()==true) 54 else 0)
+        } + (if(IslandBus.items.size>1) 54 else 0)
+        val height=when {
+            expanded -> minOf(inset+(measured?.takeIf { it.first==id }?.second ?: dp(estimate)),maxHeight)
+            banner -> inset+dp(65)
+            else -> maxOf(f.height,dp(48),spec.bar+dp(22)-y)
+        }
+        val dest=listOf(x,y,w,height,if(expanded) 1 else if(banner) 2 else 0,f.height,f.gapStart,f.gapEnd,spec.bar,direction,if(spec.below) 1 else 0,maxHeight)
+        surfaceId=id
+        if(target==dest) return
+        val prior=target
+        val frame=pose
+        val morph=frame!=null && prior!=null && prior[1]==y && (prior[4]!=dest[4] ||
+            (expanded && prior[3]!=height) || direction!=prior[9])
+        animation?.cancel()
         target=dest
         anchor=spec
-        animation?.cancel()
-        val old=listOf(lp.x,lp.y,lp.width,lp.height)
-        fun move(t: Float) {
-            fun mix(i: Int) = (old[i]+(dest[i]-old[i])*t).roundToInt()
-            lp.x=mix(0); lp.y=mix(1); lp.width=mix(2); lp.height=mix(3)
+        fun place(left: Int,width: Int,h: Int) {
+            lp.x=left; lp.y=y; lp.width=width; lp.height=h
             runCatching { wm.updateViewLayout(host,lp) }.onFailure { IslandBus.error="Could not position island." }
         }
+        val end=Pose(0,w,height,w,maxHeight,expanded,1f)
         host.visibility=View.VISIBLE
-        if (!morph) move(1f) else {
-            animation=ValueAnimator.ofFloat(0f,1f).apply {
-                duration=Prefs.animMs.toLong().coerceIn(180,460)
-                interpolator=PathInterpolator(.18f,.85f,.18f,1f)
-                addUpdateListener { move(it.animatedValue as Float) }
-                start()
+        if (!morph || frame==null || !ValueAnimator.areAnimatorsEnabled()) {
+            place(x,w,height)
+            pose=end
+            return
+        }
+        // Resize the Android window only at the endpoints. Animate the island inside
+        // their union so artwork, lyrics and the seek bar never reflow mid-morph.
+        val fromX=lp.x+frame.left
+        val left=minOf(x,fromX)
+        place(left,maxOf(x+w,fromX+frame.width)-left,maxOf(height,frame.height))
+        animation=ValueAnimator.ofFloat(0f,1f).apply {
+            duration=Prefs.animMs.toLong().coerceIn(180,460)
+            interpolator=PathInterpolator(.19f,.8f,.22f,1f)
+            addUpdateListener { value ->
+                val t=value.animatedValue as Float
+                fun mix(a:Int,b:Int)=(a+(b-a)*t).roundToInt()
+                if(t>=1f) {
+                    place(x,w,height)
+                    pose=end
+                } else pose=end.copy(left=mix(fromX,x)-left,width=mix(frame.width,w),
+                    height=mix(frame.height,height),progress=if(prior?.get(4)==dest[4]) 1f else t)
             }
+            start()
         }
     }
     override fun onDestroy() {
+        Features.observeTorch(this,false)
         IslandBus.running=false
         IslandBus.layoutChanged=null
         h.removeCallbacksAndMessages(null)

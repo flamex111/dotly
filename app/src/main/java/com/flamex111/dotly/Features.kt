@@ -28,24 +28,49 @@ object Features {
         val status = i?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
         val saver = (c.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isPowerSaveMode == true
-        return ActivityItem("battery", if (charging) "battery" else "battery",
+        return ActivityItem("battery", if (charging) "charging" else "battery",
             when { charging -> "Charging"; pct <= 15 -> "Battery low"; else -> "Battery" },
             if (saver) "Battery saver on" else "", "$pct%",
-            if (pct <= 15 && !charging) 0xFFFF453A else 0xFF34C759, 50, progress = pct / 100f)
+            0xFFB6FF39, 50, progress = pct / 100f)
     }
 
     private var torchOn = false
+    private var flashId: String? = null
+    private val callback = object : CameraManager.TorchCallback() {
+        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+            if (cameraId != flashId) return
+            torchOn = enabled
+            if (!enabled && IslandBus.items.any { it.id == "torch" && it.title == "Torch on" })
+                IslandBus.remove("torch")
+        }
+    }
+    fun observeTorch(c: Context, register: Boolean) {
+        runCatching {
+            val cm = c.getSystemService(CameraManager::class.java)
+            if (register) {
+                flashId = findFlash(cm)
+                cm.registerTorchCallback(callback,android.os.Handler(android.os.Looper.getMainLooper()))
+            } else cm.unregisterTorchCallback(callback)
+        }
+    }
+    private fun findFlash(cm: CameraManager) = cm.cameraIdList.firstOrNull {
+        cm.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+    }
     fun torch(c: Context, on: Boolean? = null): ActivityItem {
         val target = on ?: !torchOn
         try {
             val cm = c.getSystemService(CameraManager::class.java)
-            val id = cm.cameraIdList.firstOrNull {
-                cm.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-            } ?: cm.cameraIdList.firstOrNull()
-            if (id != null) { cm.setTorchMode(id, target); torchOn = target }
-        } catch (e: Exception) { }
-        return ActivityItem("torch", "torch", if (torchOn) "Torch on" else "Torch off", "", "",
-            0xFFFFCC00, 45, actions = listOf((if (torchOn) "Turn off" else "Turn on") to { IslandBus.show(torch(c)) }))
+            val id = flashId ?: findFlash(cm) ?: return ActivityItem("torch","torch","No flash available")
+            cm.setTorchMode(id, target)
+            torchOn = target
+        } catch (e: Exception) {
+            return ActivityItem("torch","torch","Flashlight unavailable","Check camera access and close other camera apps.")
+        }
+        return ActivityItem("torch","torch",if (target) "Torch on" else "Torch off",priority=45,
+            actions=listOf((if (target) "Turn off" else "Turn on") to {
+                val change = torch(c,!target)
+                IslandBus.show(change,ttl=if (change.title=="Torch on") 0L else 4000L)
+            }))
     }
 
     fun dnd(c: Context): ActivityItem {
@@ -53,7 +78,7 @@ object Features {
         val on = nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
         val canToggle = nm.isNotificationPolicyAccessGranted
         return ActivityItem("dnd", "dnd", if (on) "DND on" else "DND off",
-            if (canToggle) "" else "Policy access needed", "", 0xFFBF5AF2, 45,
+            if (canToggle) "" else "Policy access needed", "", 0xFFB6FF39, 45,
             actions = listOf((if (on) "Turn off" else "Turn on") to {
                 if (canToggle) {
                     nm.setInterruptionFilter(if (on) NotificationManager.INTERRUPTION_FILTER_ALL
@@ -66,9 +91,9 @@ object Features {
 
     fun hotspot(c: Context): ActivityItem {
         val wm = c.applicationContext.getSystemService(WifiManager::class.java)
-        val on = try { wm.javaClass.getMethod("isWifiApEnabled").invoke(wm) as Boolean } catch (e: Exception) { false }
-        return ActivityItem("hotspot", "hotspot", "Hotspot", "Android restricts toggling — opens settings",
-            if (on) "On" else "Off", 0xFF0A84FF, 35,
+        val on = try { wm.javaClass.getMethod("isWifiApEnabled").invoke(wm) as Boolean } catch (e: Exception) { null }
+        return ActivityItem("hotspot", "hotspot", "Hotspot", "Manage sharing in Android settings",
+            when (on) { true -> "On"; false -> "Off"; null -> "" }, 0xFFB6FF39, 35,
             actions = listOf("Settings" to {
                 val i = Intent("android.settings.TETHER_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 c.startActivity(if (i.resolveActivity(c.packageManager) != null) i
@@ -93,7 +118,7 @@ object Features {
                     return ActivityItem("calendar", "calendar", it.getString(0) ?: "Event",
                         listOfNotNull(it.getString(3)?.takeIf { s -> s.isNotBlank() },
                             "${fmt.format(Date(begin))} – ${fmt.format(Date(it.getLong(2)))}").joinToString(" · "),
-                        if (mins < 60) "in ${mins}m" else "in ${mins / 60}h", 0xFFFF453A, 55)
+                        if (mins < 0) "Now" else if (mins < 60) "in ${mins}m" else "in ${mins / 60}h", 0xFFB6FF39, 55)
                 }
             }; null
         } catch (e: Exception) { null }
@@ -126,7 +151,7 @@ object Features {
             val (icon, label) = weatherLabel(code)
             ActivityItem("weather", icon,
                 if (rainIn == 0) "Rain likely now" else if (rainIn > 0) "Rain in ${rainIn}h" else label,
-                "Open-Meteo · updated now", if (temp.isNaN()) "" else "${temp.toInt()}°", 0xFF64D2FF, 30)
+                "Open-Meteo · updated now", if (temp.isNaN()) "" else "${temp.toInt()}°", 0xFFB6FF39, 30)
         } catch (e: Exception) { null }
     }
     private fun weatherLabel(code: Int): Pair<String, String> = when (code) {
