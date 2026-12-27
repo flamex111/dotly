@@ -1,8 +1,8 @@
-# Dotly — Dynamic Island for Nothing phones
+# Dotly for Android
 
 Every camera. One island. **Testing build — release nahi abhi.**
 
-Premium monochrome Dynamic Island for Nothing Phone (1), (2), (2a), (2a) Plus,
+Lime and AMOLED live island for Nothing Phone (1), (2), (2a), (2a) Plus,
 (3a), (3a) Pro, (3) and future models. Camera cutout auto-detected with
 DisplayCutout + device-profile fallback + manual X/Y calibration.
 Left / centre / right punch, notch and no-cutout layouts.
@@ -22,4 +22,4 @@ until Krishna says so after device testing.
 
 Docs: [FEATURE-REPORT.md](docs/FEATURE-REPORT.md) · [TESTING.md](TESTING.md)
 
-Lyrics data credited to lrc.red; weather by Open-Meteo.
+Lyrics data credited to [lrc.red](https://lrc.red). Weather by Open-Meteo.

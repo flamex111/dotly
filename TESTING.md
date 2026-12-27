@@ -1,18 +1,26 @@
-# Dotly 0.6 device checks
+# Dotly 0.7 device checks
 
-Use the **Build Dotly test APK** workflow on `dotly-touch-icon`. The separate Claude project builds a different app. Run `sh checks/run.sh` with JDK 17+ for the geometry, expiry and priority checks.
+Use the root `app` project on `dotly-touch-icon`. The Claude subproject is a different app.
 
-## Reproduce the recorded WAVR session
+## Automated checks
 
-1. Open Home, allow **Display over apps** and **Notification access**, and start the island. Check for **Connected to Android**. If Android has allowed the listener but disconnected it, use **Reconnect listener**.
-2. Press **Send test notification**. Grant posting permission for this one test if asked. Expect the listener receipt in Home. Tap the small pill's lower half. The expanded card should show the test text. Dismiss outside and wait for expiry.
-3. Start recording, play WAVR and go Home on the phone. The red system recorder chip should remain separate. Look for album art and moving bars. Pause, resume, switch tracks and confirm the artwork updates.
-4. Send a real message to the phone. The app icon should briefly take priority then return to the music. Expand while the alert is active and switch sources at the bottom. Dismiss one of two notifications from the same app and verify the other is unaffected.
-5. Test the queue and seek bar with a player that advertises those actions. In Player, try a timed file, then seek by tapping a line. Local lyrics apply only to the current session and track. Check pause, next track and no-match states.
-6. Revoke notification access and return to Dotly. Home should show limited access. Restore the permission and verify music returns. Lock the phone and check that no message text is visible.
-7. Check **Fit** on centre, left and right punch holes. Adjust placement while looking at the real camera. A screen recording omits the physical lens. Use **Float below status bar** if system touch handling wins. Rotate, return to portrait and reset to auto.
-8. Start the timer while music plays. Check the secondary activity and compact swipe. Pause and reset. Stop the service and confirm the overlay disappears.
+Run `sh checks/run.sh` with JDK 17+ for the geometry, expiry and priority checks. This covers 320–840 dp screen widths and independent density values, left, centre and right lenses, wide notches, and floating placement. These are coordinate calculations.
 
-## Limits to test on real devices
+The **Dotly device checks** workflow builds both the app and instrumentation APK, runs on a fresh Android 14 emulator, and uploads its UI screenshots, results, and any available screen recording to **island-screens**. The test package publishes an Android media session with generated covers and timed text fixtures. It never plays audio or contacts lyric providers. The fixtures are absent from the app APK.
 
-Status-bar icons and touch priority belong to Android. A player can withhold its queue, ratings, artwork or seeking. Sports cards display what the source notification supplies, not an independently fetched scoreboard. The notification action list omits remote-input buttons. Imported lyrics stay in memory. Online matching sends track information to lrc.red and LRCLIB when enabled. Dotly hides the overlay in its own dashboard except for Fit and temporary tests.
+Use `checks/device.sh` only with a dedicated disposable emulator. It installs both debug APKs, grants notification and overlay access on the emulator, changes the virtual screen size, and records its screen. It is unsuitable for a personal phone.
+
+## On a physical phone
+
+1. In **Live**, grant display over other apps, start the island, and connect notification access. **Settings** distinguishes Android permission from listener connection. If the listener is disconnected, tap **Reconnect listener**.
+2. In **Settings**, tap **Send test notification**. Grant posting permission for this test if asked. Check for receipt, tap the incoming banner, and dismiss outside.
+3. Play a track in WAVR. On the phone launcher check cover, camera gap and bars. Tap the lower edge to expand. Verify pause, resume, skips, seeking and queue selection for actions the app supplies. Change track and verify the cover updates.
+4. Open **Lyrics** in the island. Verify active text stays in sync before and after seeking. In **Player**, try a local LRC or TTML file, then tap a line to seek. Turn off **Online lyrics** in **Settings** and verify that imported lyrics still work.
+5. Receive two real messages while music plays. Check the banner, action buttons and activity strip. Dismiss one notification in Android and verify the other remains. Switch **Notifications** off and verify alerts disappear. Test per-app filtering and message privacy.
+6. Test **Fit** on centre, left and right punch holes. Compare the real lens with the gap. A screen recording omits the physical lens. Choose **Float below status bar** if Android takes the taps. Check portrait, landscape, large text and reset.
+7. Try the five-minute timer alongside music. Tap the second bubble, use pause, resume and reset. Check stopwatch laps and timer expiry. Test torch on hardware with a flash. Test Focus with and without policy access, Hotspot settings, calendar and weather with and without permissions.
+8. Revoke notification access, restore it, lock the phone and check privacy. Stop Dotly in **Settings** and verify the overlay disappears.
+
+## Scope
+
+The system controls the status bar. A media app can withhold its queue, rating, artwork or seeking. The animated bars represent playing and paused states. Sports details and notification actions come from the source notification. Actions requiring text input stay in the source app. Local lyrics stay in memory for the current track. Online matching sends track metadata to [lrc.red](https://lrc.red/api) and LRCLIB when enabled.

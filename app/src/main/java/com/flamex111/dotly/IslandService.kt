@@ -54,6 +54,14 @@ class IslandService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private var anchor by mutableStateOf<Anchor?>(null)
     private var pose by mutableStateOf<Pose?>(null)
     private var measured: Pair<String,Int>? = null
+    private var deferredSize: Pair<String,Int>? = null
+    private val resize = Runnable {
+        val next=deferredSize
+        if (next!=null && surfaceId==next.first && IslandBus.expanded && IslandBus.running) {
+            measured=next
+            render()
+        }
+    }
     private var surfaceId by mutableStateOf("")
     private var animation: ValueAnimator? = null
     private var target: List<Int>? = null
@@ -179,9 +187,11 @@ class IslandService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                     val frame=pose
                     if (a!=null && frame!=null) IslandSurface(a,frame) { height ->
                         if (frame.open && id==surfaceId && height>0 && measured!=(id to height)) {
-                            measured=id to height
-                            h.removeCallbacks(draw)
-                            h.post(draw)
+                            // Wait for the queue/lyrics transition to settle. A stream of intermediate
+                            // measurements would otherwise restart the window animation every frame.
+                            deferredSize=id to height
+                            h.removeCallbacks(resize)
+                            h.postDelayed(resize,if (IslandBus.current?.kind=="music") 95L else 16L)
                         }
                     }
                 }
@@ -306,7 +316,7 @@ class IslandService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         }
         val end=Pose(0,w,height,w,maxHeight,expanded,1f)
         host.visibility=View.VISIBLE
-        if (!morph || frame==null || !ValueAnimator.areAnimatorsEnabled()) {
+        if (!morph || !ValueAnimator.areAnimatorsEnabled()) {
             place(x,w,height)
             pose=end
             return

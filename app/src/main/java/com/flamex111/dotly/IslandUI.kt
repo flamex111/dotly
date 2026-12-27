@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.*
     val shape=RoundedCornerShape(minOf(32.dp,w/2,h/2))
     val shell=Modifier.absoluteOffset(x=(frame.left/dp).dp).size(w,h)
     if(frame.open || anchor.banner) {
-        Box(shell.clip(shape).background(Base)) {
+        Box(shell.clip(shape).background(Base).border(1.dp,Hairline,shape)) {
             if(item==null) return@Box
             val content=Modifier.requiredWidth(full).align(Alignment.TopCenter)
                 .alpha(((frame.progress-.28f)/.72f).coerceIn(0f,1f))
@@ -171,7 +171,7 @@ import androidx.compose.ui.unit.*
             Cover(a,42.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Caption(a.source.ifBlank { a.kind }.uppercase(),Lime)
+                Caption(a.source.ifBlank { if(a.kind=="timer" || a.kind=="stopwatch") "CLOCK" else "DEVICE" }.uppercase(),Lime)
                 Text(a.title,fontSize=17.sp,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
             }
             if(a.value.isNotBlank() && a.kind!="timer" && a.kind!="stopwatch") {

@@ -23,6 +23,28 @@ public final class IslandCheck {
                 }
             }
         }
+        // Physical dimensions and density vary independently. Cover small
+        // phones and foldables rather than just scaling a 400 dp layout.
+        for (int dp : new int[]{320,360,393,412,480,600,840}) {
+            for (float density : new float[]{1.5f,2f,2.625f,3f,3.5f}) {
+                int screen=Math.round(dp*density), bar=Math.round(39*density);
+                for (int pos : new int[]{6,9,50,91,94}) {
+                    int x=Math.round(screen*pos/100f);
+                    for (int height : new int[]{24,30,46}) {
+                        int hole=Math.round(19*density);
+                        var f=IslandPolicy.compact(screen,density,bar,x,bar/2,hole,hole,0,0,100,height,false);
+                        check(f.x>=0 && f.x+f.width<=screen,"portrait bounds");
+                        check(f.x+f.gapStart<=x-hole/2 && f.x+f.gapEnd>=x+hole/2,"portrait cutout");
+                        check(f.y<=bar/2-hole/2 && f.y+f.height>=bar/2+hole/2,"vertical cutout");
+                        check(Math.max(f.gapStart,f.width-f.gapEnd)>=32*density-1,"legibility");
+                        var g=IslandPolicy.compact(screen,density,bar,x,bar/2,screen/3,bar,0,0,100,height,true);
+                        check(g.y>=bar && g.gapStart==0 && g.gapEnd==0,"notch");
+                        var n=IslandPolicy.compact(screen,density,bar,x,bar/2,0,0,0,0,100,height,true);
+                        check(n.y>=bar && n.x>=0 && n.x+n.width<=screen,"no cutout");
+                    }
+                }
+            }
+        }
         int music=IslandPolicy.rank("music",false,false,75);
         check(music>IslandPolicy.rank("system",false,false,5),"recorder covers WAVR");
         check(music>IslandPolicy.rank("notification",false,false,48),"old alert covers WAVR");

@@ -47,11 +47,21 @@ class IslandDeviceTest {
         }
     }
     private fun tap(text:String,icon:Boolean=false) {
-        val node=phone.wait(Until.findObject(if(icon) By.desc(text) else By.text(text)),3500)
-            ?: error("Missing $text")
-        val b=node.visibleBounds
-        check(phone.click(b.centerX(),b.centerY()))
-        Thread.sleep(500)
+        // Read fresh bounds. Compose can reuse a semantics id across an animated swap.
+        repeat(9) {
+            inst.uiAutomation.clearCache()
+            val node=phone.findObject(if(icon) By.desc(text) else By.text(text))
+            if(node!=null) {
+                val b=node.visibleBounds
+                if(!b.isEmpty) {
+                    check(phone.click(b.centerX(),b.centerY()))
+                    Thread.sleep(850)
+                    return
+                }
+            }
+            Thread.sleep(250)
+        }
+        error("Missing $text")
     }
 
     // Original abstract test covers, no network calls, no music or user metadata.
@@ -138,6 +148,7 @@ class IslandDeviceTest {
             capture("01-setup")
             tap("Start island")
             await("Service startup") { IslandBus.running }
+            Thread.sleep(2200)
             capture("02-idle")
             part("listener") {
                 await("Android did not bind") { IslandBus.connected }
@@ -167,6 +178,7 @@ class IslandDeviceTest {
                 check(!Clocks.swActive)
             }
             main { Clocks.swReset(); Clocks.timerReset(); IslandBus.reset() }
+            Thread.sleep(950)
             part("tools") {
                 tap("Torch")
                 await("No torch result") { IslandBus.current?.kind=="torch" }
@@ -179,6 +191,7 @@ class IslandDeviceTest {
                 check(IslandBus.current?.kind=="hotspot")
             }
             main { IslandBus.reset(); media() }
+            Thread.sleep(1100)
             part("session") {
                 await("No active Android MediaSession") { Music.now?.title==tracks[0] }
                 capture("07-live")
@@ -197,8 +210,8 @@ class IslandDeviceTest {
                 tap("Previous",true)
                 await("Reset track") { Music.now?.title==tracks[0] }
             }
-            tap("Player")
             part("lyrics") {
+                tap("Player")
                 main { loadLines() }
                 tap("Show lyrics",true)
                 capture("09-lyrics")
@@ -206,9 +219,53 @@ class IslandDeviceTest {
                 await("No lyric seek") { seek==92000L }
                 tap("Show artwork",true)
             }
-            tap("Live")
+            part("return-live") { tap("Live") }
+            main { publish(); loadLines() }
+            part("visibility") {
+                tap("Settings")
+                tap("Music")
+                await("Music switch left session visible") { Music.now==null && IslandBus.items.none { it.kind=="music" } }
+                tap("Music")
+                await("Session was not restored") { Music.now!=null }
+                tap("Notifications")
+                check(!Prefs.feature("notification"))
+                tap("Notifications")
+                check(Prefs.feature("notification"))
+            }
+            part("geometry") {
+                tap("Fit")
+                tap("Left")
+                check(Prefs.str("anchor","")=="Left")
+                capture("fit-control")
+                tap("Right")
+                check(Prefs.str("anchor","")=="Right")
+                tap("Auto")
+                check(Prefs.str("anchor","")=="Auto")
+                tap("Float below status bar")
+                check(islandAnchor(checkNotNull(IslandBus.device)).below)
+                tap("Float below status bar")
+            }
+            part("sizes") {
+                tap("Live")
+            }
+            part("display") {
+                try {
+                    for((name,bounds) in listOf("small" to "840x1575","large" to "1512x2520","landscape" to "2048x1080")) {
+                        phone.executeShellCommand("wm size $bounds")
+                        Thread.sleep(1000)
+                        capture("live-$name")
+                        tap("Player")
+                        capture("player-$name")
+                        tap("Live")
+                    }
+                } finally {
+                    phone.executeShellCommand("wm size reset")
+                    Thread.sleep(1000)
+                }
+            }
             main { publish(); loadLines() }
             part("multi") {
+                tap("Live")
                 tap("5 min")
                 capture("10-multi")
                 tap("After the Rain")

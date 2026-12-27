@@ -72,6 +72,12 @@ fun startIsland(c: Context) {
         .onFailure { IslandBus.error="Android could not start Dotly. Check overlay access and try again." }
     IslandBus.notifyChanged()
 }
+private fun reconnect(c: Context) {
+    DotlyNotificationListener.sync(c)
+    Handler(Looper.getMainLooper()).postDelayed({
+        if(!IslandBus.connected) IslandBus.error="Android hasn’t reconnected yet. In Settings, switch notification access off and back on."
+    },2200)
+}
 fun listenerSettings(c: Context) {
     val list=Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
     val detail=if(Build.VERSION.SDK_INT>=30) Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
@@ -225,11 +231,11 @@ fun listenerSettings(c: Context) {
             }
         }
     }
-    if(!ready) {
+    if(!access || (on && !ready)) {
         Spacer(Modifier.height(12.dp))
         LineItem("bell",if(!access) "Connect notifications" else "Reconnect listener",
             if(!access) "Needed for music and incoming alerts" else "Access granted. Tap to reconnect.",false) {
-            if(!access) listenerSettings(ctx) else DotlyNotificationListener.sync(ctx)
+            if(!access) listenerSettings(ctx) else reconnect(ctx)
         }
     }
     if(on && items.size>1 && current!=null) {
@@ -390,7 +396,7 @@ private fun startFromApp(c: Context) {
                 !access -> Action("Allow notification access","bell",true) { listenerSettings(c) }
                 !Prefs.feature("music") -> Action("Enable music in Settings","settings") { navigate(3) }
                 !IslandBus.running -> Action("Start island","power",true) { startFromApp(c) }
-                !IslandBus.connected -> Action("Reconnect listener","reset") { DotlyNotificationListener.sync(c) }
+                !IslandBus.connected -> Action("Reconnect listener","reset") { reconnect(c) }
                 else -> Action("Check for playback","reset") {
                     Music.poll(c)
                     if(Music.now==null) IslandBus.error="No media session is active."
@@ -458,7 +464,7 @@ private fun startFromApp(c: Context) {
             ready -> "Connected to Android"
             else -> "Allowed, waiting for Android"
         },ready) { listenerSettings(c) }
-        if(access && !ready) Action("Reconnect listener","reset") { DotlyNotificationListener.sync(c) }
+        if(access && !ready) Action("Reconnect listener","reset") { reconnect(c) }
         TestAlert(on,access)
     }
     Sheet("Show on island") {
@@ -493,7 +499,7 @@ private fun startFromApp(c: Context) {
         }
     }
     Sheet("Privacy & system") {
-        Hint("Online lyrics sends track details to lrc.red and LRCLIB. Turn it off to use only local files.")
+        Hint("Online lookup sends track details to lrc.red and LRCLIB. Turn it off to use only local files.")
         Option("bell","Expand incoming alerts",Prefs.bool("banner")) {
             Prefs.setBool("banner",it); IslandBus.notifyChanged()
         }
@@ -525,7 +531,7 @@ private fun startFromApp(c: Context) {
         }
         Hint(d.profileName+"   ·   "+d.source)
         Hint("Camera centre  "+d.cutoutCenterX+", "+d.cutoutCenterY+" px     •     Pill  "+f.width+" × "+f.height+" px")
-        Row(Modifier.fillMaxWidth().clip(CircleShape).background(Base).padding(4.dp)) {
+        Row(Modifier.fillMaxWidth().clip(CircleShape).background(Panel).padding(4.dp)) {
             listOf("Auto","Left","Centre","Right").forEach { choice ->
                 val selected=choice==Prefs.str("anchor","Auto")
                 Box(Modifier.weight(1f).clip(CircleShape).background(if(selected) Lime else Color.Transparent)
